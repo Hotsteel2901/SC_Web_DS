@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b0e13">
+<title>生存战争 · Survivalcraft Web</title>
+<style>
+:root{
+  --bg:#0b0e13; --panel:rgba(18,22,28,.92); --panel2:rgba(30,36,44,.95);
+  --line:rgba(255,255,255,.12); --txt:#e8edf2; --dim:#9aa6b2; --acc:#f0b34c; --acc2:#7fc4ff;
+  --hp:#e34747; --food:#e0a83c; --rest:#7f9de0; --safe:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none}
+html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);
+  font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",Segoe UI,Roboto,sans-serif;touch-action:none;overscroll-behavior:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;background:#000;touch-action:none}
+.hidden{display:none!important}
+#app{position:fixed;inset:0;overflow:hidden}
+
+#hud{position:fixed;inset:0;pointer-events:none;z-index:10}
+#crosshair{position:absolute;left:50%;top:50%;width:26px;height:26px;transform:translate(-50%,-50%);opacity:.9}
+#crosshair:before,#crosshair:after{content:"";position:absolute;background:rgba(255,255,255,.85);
+  box-shadow:0 0 2px rgba(0,0,0,.9);mix-blend-mode:difference}
+#crosshair:before{left:50%;top:0;width:2px;height:100%;transform:translateX(-50%)}
+#crosshair:after{top:50%;left:0;height:2px;width:100%;transform:translateY(-50%)}
+#digring{position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%);
+  border-radius:50%;border:3px solid rgba(255,255,255,.0);opacity:.85}
+#digring.on{border-color:rgba(255,255,255,.55)}
+#digring .fill{position:absolute;inset:-3px;border-radius:50%;background:conic-gradient(rgba(255,220,120,.85) 0deg,transparent 0deg);
+  mask:radial-gradient(farthest-side,transparent calc(100% - 5px),#000 calc(100% - 4px));
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 5px),#000 calc(100% - 4px))}
+
+#vitals{position:absolute;left:10px;bottom:calc(84px + var(--safe));display:flex;flex-direction:column;gap:4px;
+  text-shadow:0 1px 2px #000}
+.row{display:flex;gap:3px;align-items:center;height:18px}
+.ic{width:17px;height:17px;flex:0 0 auto}
+.ic svg{width:100%;height:100%;display:block;filter:drop-shadow(0 1px 1px rgba(0,0,0,.8))}
+.ic.off svg{opacity:.22}
+.bar{position:relative;width:120px;height:11px;border:1px solid rgba(0,0,0,.7);border-radius:3px;
+  background:rgba(0,0,0,.45);overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.6)}
+.bar i{position:absolute;inset:0;transform-origin:left;transition:transform .15s linear}
+.bar.hp i{background:linear-gradient(#ff7a6b,#c22)} .bar.fd i{background:linear-gradient(#f5c96b,#c8862a)}
+.bar.rs i{background:linear-gradient(#9fc0ff,#4f6fc0)} .bar.tp i{background:linear-gradient(#8fe0e8,#3b9aa8)}
+.bar.ox i{background:linear-gradient(#bfe9ff,#4aa3d8)}
+.bar span{position:absolute;right:3px;top:-3px;font-size:10px;color:#fff;opacity:.7}
+
+#hotbar{position:absolute;left:50%;bottom:calc(8px + var(--safe));transform:translateX(-50%);
+  display:flex;gap:4px;padding:4px;border-radius:10px;background:rgba(10,12,16,.45);pointer-events:auto}
+.slot{width:44px;height:44px;border-radius:7px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);
+  position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.slot.sel{border-color:var(--acc);box-shadow:0 0 0 2px rgba(240,179,76,.35),inset 0 0 12px rgba(240,179,76,.12)}
+.slot .ic{width:34px;height:34px;image-rendering:pixelated;background-size:100% 100%;background-repeat:no-repeat;background-position:center}
+.slot,#bodyFigure,.tbtn,#hotbar,.grid10{touch-action:none}
+.slot .cnt{position:absolute;right:2px;bottom:0;font-size:11px;font-weight:700;text-shadow:1px 1px 0 #000,-1px 1px 0 #000}
+.slot .dur{position:absolute;left:3px;right:3px;bottom:2px;height:3px;border-radius:2px;background:#222;overflow:hidden}
+.slot .dur i{display:block;height:100%;background:#5ad45a}
+#itemname{position:absolute;left:50%;bottom:calc(64px + var(--safe));transform:translateX(-50%);
+  font-size:13px;padding:3px 10px;border-radius:20px;background:rgba(0,0,0,.55);opacity:0;transition:opacity .3s;white-space:nowrap}
+#itemname.on{opacity:1}
+
+#toasts{position:absolute;left:50%;top:12%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center}
+#statusMsg{position:absolute;left:50%;top:calc(9% + env(safe-area-inset-top,0px));transform:translateX(-50%);
+  padding:6px 16px;border-radius:18px;background:rgba(10,12,16,.62);border:1px solid rgba(255,255,255,.12);
+  font-size:14px;white-space:nowrap;opacity:0;transition:opacity .35s;pointer-events:none;text-shadow:0 1px 2px #000}
+#statusMsg.on{opacity:1}
+#statusMsg.warn{border-color:rgba(240,179,76,.5);color:#ffd98a}
+#statusMsg.bad{border-color:rgba(220,80,80,.55);color:#ffb0b0}
+#statusMsg.good{border-color:rgba(120,220,140,.5);color:#b6f0c0}
+.toast{padding:6px 14px;border-radius:8px;background:rgba(12,14,18,.8);font-size:13px;border:1px solid var(--line);
+  animation:tfade 2.6s forwards}
+@keyframes tfade{0%{opacity:0;transform:translateY(-6px)}10%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
+
+#dmgflash{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 35%,rgba(190,20,20,.55) 100%);
+  opacity:0;transition:opacity .25s}
+#coldflash{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 30%,rgba(120,180,255,.45) 100%);
+  opacity:0;transition:opacity .4s}
+#frostA,#frostB{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .3s;
+  background-size:cover;background-position:center;mix-blend-mode:screen}
+#frostB{transform:scaleX(-1) rotate(9deg);filter:blur(2.5px)}
+#hurtvign{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 30%,rgba(120,0,0,.7) 100%);
+  opacity:0;pointer-events:none}
+#sleepfade{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .6s}
+#reticleHint{position:absolute;left:50%;top:calc(50% + 34px);transform:translateX(-50%);font-size:12px;
+  color:#fff;text-shadow:0 1px 2px #000;opacity:0;transition:opacity .2s;white-space:nowrap}
+
+#debug{position:absolute;left:8px;top:calc(8px + env(safe-area-inset-top,0px));font:11px/1.45 ui-monospace,Menlo,Consolas,monospace;
+  background:rgba(0,0,0,.45);padding:6px 8px;border-radius:6px;white-space:pre;color:#bfe9ff}
+
+#touch{position:fixed;inset:0;z-index:11;pointer-events:none}
+#touch.on #stick,#touch.on #lookpad{pointer-events:auto}
+#stick{position:absolute;left:calc(18px + env(safe-area-inset-left,0px));bottom:calc(96px + var(--safe));
+  width:132px;height:132px;border-radius:50%;background:rgba(255,255,255,.06);border:2px solid rgba(255,255,255,.14);opacity:0;transition:opacity .2s}
+#stick.on{opacity:1}
+#knob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;
+  background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.4);box-shadow:0 2px 10px rgba(0,0,0,.4)}
+#lookpad{position:absolute;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(96px + var(--safe));width:150px;height:150px;
+  border-radius:50%;background:rgba(255,255,255,.05);border:2px dashed rgba(255,255,255,.12);opacity:.75}
+#tbtns{position:absolute;right:calc(12px + env(safe-area-inset-right,0px));bottom:calc(6px + var(--safe));
+  display:grid;grid-template-columns:repeat(4,56px);gap:7px;pointer-events:auto}
+.tbtn{width:58px;height:58px;border-radius:14px;background:rgba(18,22,28,.62);border:1px solid rgba(255,255,255,.18);
+  color:#e8edf2;display:flex;align-items:center;justify-content:center;font-size:11px;flex-direction:column;gap:2px;backdrop-filter:blur(4px)}
+.tbtn:active{background:rgba(240,179,76,.35)}
+.tbtn svg{width:20px;height:20px;fill:none;stroke:currentColor}
+.tbtn span{font-size:10px;line-height:1;opacity:.9}
+.tbtn.active{background:rgba(240,179,76,.4);border-color:var(--acc)}
+#tbtns .wide{grid-column:span 1}
+#flybtns{position:absolute;left:calc(16px + env(safe-area-inset-left,0px));bottom:calc(24px + var(--safe));display:flex;flex-direction:column;gap:10px;pointer-events:auto}
+
+.screen{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(120% 120% at 50% 0%,rgba(30,40,55,.55),rgba(4,6,9,.88)),var(--bg);backdrop-filter:blur(3px)}
+.panel{width:min(92vw,560px);max-height:88vh;overflow:auto;touch-action:pan-y;background:var(--panel);border:1px solid var(--line);
+  border-radius:16px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.6)}
+.panel h1{font-size:30px;margin:2px 0 2px;letter-spacing:6px;text-align:center;
+  background:linear-gradient(#fff2cc,#e0a83c);-webkit-background-clip:text;background-clip:text;color:transparent}
+.panel h2{font-size:17px;margin:0 0 10px;color:var(--acc)}
+.panel .sub{text-align:center;color:var(--dim);font-size:12px;margin-bottom:16px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:12px;margin:7px 0;
+  border-radius:10px;border:1px solid var(--line);background:linear-gradient(rgba(255,255,255,.09),rgba(255,255,255,.03));
+  color:var(--txt);font-size:15px;cursor:pointer}
+.btn:active{transform:scale(.985);background:rgba(240,179,76,.2)}
+.btn.primary{background:linear-gradient(#e8b45c,#c8892a);color:#1b1206;border-color:#f4d08b;font-weight:700}
+.btn.danger{background:linear-gradient(#b64848,#7d2a2a);border-color:#d98080}
+.btn.sm{padding:8px;font-size:13px;margin:4px 2px;width:auto;flex:1}
+.frow{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:13px}
+.frow label{flex:1;color:var(--dim)}
+.frow input[type=range]{flex:1.4;accent-color:var(--acc)}
+.frow .val{width:44px;text-align:right;color:var(--acc2);font-variant-numeric:tabular-nums}
+.seg{display:flex;gap:6px;flex:1.4}
+.seg .btn{margin:0;padding:7px 0;font-size:12px}
+.seg .btn.on{background:rgba(240,179,76,.3);border-color:var(--acc)}
+input[type=text]{width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:#fff;font-size:15px}
+
+#invGrid{display:grid;grid-template-columns:repeat(3,54px);gap:5px;justify-content:center;margin:10px 0}
+#invGrid .slot{width:54px;height:54px}
+#invSplit{display:flex;gap:18px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
+#invMain{display:grid;grid-template-columns:repeat(9,48px);gap:5px;justify-content:center}
+#invMain .slot{width:48px;height:48px}
+#invHot{display:grid;grid-template-columns:repeat(9,48px);gap:5px;justify-content:center;margin-top:6px}
+#invHot .slot{width:48px;height:48px}
+.invlabel{font-size:12px;color:var(--dim);text-align:center;margin:8px 0 4px;letter-spacing:2px}
+#armorRow{display:flex;gap:8px;justify-content:center;margin:8px 0}
+#armorRow .slot{width:46px;height:46px;border-radius:50%}
+#craftArrow{display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:22px;padding:0 4px}
+#cursorItem{position:fixed;width:42px;height:42px;pointer-events:none;z-index:60;transform:translate(-50%,-50%);display:none}
+#cursorItem.on{display:block}
+#tip{position:fixed;z-index:70;pointer-events:none;background:rgba(8,10,14,.94);border:1px solid var(--line);
+  border-radius:8px;padding:7px 10px;font-size:12px;max-width:240px;display:none;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+#tip.on{display:block}
+#tip b{color:var(--acc)} #tip .d{color:var(--dim)}
+
+#furnaceWrap{display:flex;gap:14px;justify-content:center;align-items:center;margin:12px 0}
+#furnaceWrap .col{display:flex;flex-direction:column;gap:8px;align-items:center}
+#furnaceWrap .slot{width:54px;height:54px}
+#fuelBar{width:14px;height:54px;border:1px solid var(--line);border-radius:4px;position:relative;overflow:hidden;background:rgba(0,0,0,.4)}
+#fuelBar i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#ffb35c,#e0622a);height:0}
+#cookBar{width:90px;height:14px;border:1px solid var(--line);border-radius:4px;position:relative;overflow:hidden;background:rgba(0,0,0,.4)}
+#cookBar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#f0b34c,#ffe6a8);width:0}
+#furnaceWrap .fire{font-size:26px;text-align:center;filter:drop-shadow(0 0 6px rgba(255,150,60,.8))}
+
+#recipes{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.recipe{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;gap:8px;align-items:center;cursor:pointer}
+.recipe:hover{background:rgba(240,179,76,.12)}
+.recipe .ic{width:34px;height:34px}
+.recipe .rc{font-size:12px;color:var(--dim)} .recipe .rn{font-size:13px;color:var(--txt)}
+.tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.tab{padding:6px 12px;border-radius:20px;border:1px solid var(--line);font-size:12px;color:var(--dim);cursor:pointer}
+.tab.on{color:#1b1206;background:var(--acc);border-color:var(--acc)}
+#dbglog{font:11px/1.4 ui-monospace,monospace;color:#ffb0b0;white-space:pre-wrap;max-height:130px;overflow:auto;margin-top:8px;background:rgba(0,0,0,.4);padding:6px;border-radius:6px}
+.divider{height:1px;background:var(--line);margin:12px 0}
+.credit{text-align:center;color:var(--dim);font-size:11px;margin-top:12px;line-height:1.6}
+#loadbar{width:min(70vw,420px);height:10px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden;margin:18px auto 6px;border:1px solid var(--line)}
+#loadbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#e0a83c,#ffe6a8);transition:width .2s}
+#loadtip{text-align:center;color:var(--dim);font-size:12px;min-height:18px}
+#modeDesc{font-size:12px;color:var(--dim);min-height:32px;line-height:1.5;padding:0 2px}
+.overlay-title{position:absolute;left:50%;top:22%;transform:translate(-50%,-50%);text-align:center}
+.big-hearts{display:flex;gap:6px;justify-content:center;margin:8px 0}
+.big-hearts .ic{width:26px;height:26px}
+#worldList{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.world{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.04);cursor:pointer}
+.world .wn{flex:1;font-size:14px} .world .wd{font-size:11px;color:var(--dim)}
+.wdel{color:#d98080;font-size:18px;padding:0 6px}
+
+.panel.wide{width:min(96vw,1000px)}
+#craftRow{display:flex;align-items:center;justify-content:center;gap:16px;margin:10px 0}
+#invGrid{display:grid;gap:5px;justify-content:center}
+#invGrid .slot{width:54px;height:54px}
+#craftArrow{font-size:26px;color:var(--dim)}
+.grid10{display:grid;grid-template-columns:repeat(10,46px);gap:4px;justify-content:center}
+.grid10 .slot{width:46px;height:46px}
+.grid10.hot{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
+.slot.red{border-color:#ff5252!important;box-shadow:0 0 0 2px #ff5252,0 0 10px rgba(255,60,60,.6)!important}
+#dragGhost{position:fixed;width:44px;height:44px;pointer-events:none;z-index:80;display:none;
+  background-size:84% 84%;background-repeat:no-repeat;background-position:center;image-rendering:pixelated;
+  border-radius:8px;border:2px solid transparent}
+#dragGhost.on{display:block}
+#dragGhost.split{border-color:#ff5252;box-shadow:0 0 12px rgba(255,60,60,.8)}
+#dragGhost .cnt{position:absolute;right:1px;bottom:-1px;font-size:12px;font-weight:700;text-shadow:1px 1px 0 #000,-1px 1px 0 #000}
+#dragGhost .ghostlbl{position:absolute;left:50%;top:-19px;transform:translateX(-50%);white-space:nowrap;
+  font-size:10px;color:#ffd9a0;text-shadow:1px 1px 0 #000;display:none}
+#dragGhost.split .ghostlbl{display:block}
+/* 「内置鼠标」：捕获指针后自绘的光标 */
+#vcursor{position:fixed;left:0;top:0;width:24px;height:24px;pointer-events:none;z-index:90;display:none;
+  filter:drop-shadow(1px 1px 0 rgba(0,0,0,.9))}
+#vcursor.on{display:block}
+#vcursor svg{width:24px;height:24px;fill:#fff;stroke:#111;stroke-width:1.1;stroke-linejoin:round}
+#vmouseHint{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:35;pointer-events:none;
+  background:rgba(0,0,0,.66);border:1px solid var(--line);border-radius:20px;padding:5px 14px;
+  font-size:12px;color:var(--dim);display:none;white-space:nowrap}
+#vmouseHint.on{display:block}
+#splitHint{position:fixed;left:50%;bottom:52px;transform:translateX(-50%);z-index:35;pointer-events:none;
+  background:rgba(60,0,0,.72);border:1px solid #ff5252;border-radius:20px;padding:5px 14px;
+  font-size:12px;color:#ffd6d6;display:none;white-space:nowrap;box-shadow:0 0 14px rgba(255,60,60,.4)}
+#splitHint.on{display:block}
+.csearch{width:100%;box-sizing:border-box;margin:6px 0;padding:8px 12px;border-radius:8px;
+  border:1px solid var(--line);background:rgba(0,0,0,.35);color:var(--txt);font-size:13px;outline:none}
+.csearch:focus{border-color:var(--acc)}
+.ctabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.ctabs .tab{padding:4px 10px;font-size:12px}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:4px;
+  max-height:32vh;overflow:auto;padding:4px;border:1px solid var(--line);border-radius:10px;background:rgba(0,0,0,.22)}
+.cslot{position:relative;aspect-ratio:1/1;border-radius:8px;background:rgba(255,255,255,.05);
+  border:1px solid var(--line);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.cslot:hover{border-color:var(--acc);background:rgba(240,179,76,.16);transform:translateY(-1px)}
+.cslot .ic{width:74%;height:74%}
+.cslot .cn{position:absolute;left:0;right:0;bottom:-2px;text-align:center;font-size:9px;color:var(--dim);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
+.ccount{color:var(--dim);font-weight:400}
+#freeHint{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:36;pointer-events:none;
+  background:rgba(0,0,0,.7);border:1px solid var(--acc);border-radius:20px;padding:6px 16px;
+  font-size:13px;color:#ffe6b0;display:none;white-space:nowrap}
+#freeHint.on{display:block}
+#bodyTop{display:flex;gap:20px;justify-content:center;align-items:flex-start;flex-wrap:wrap;margin-bottom:10px}
+#bodyRight{width:100%}
+#bodyLeft{display:flex;flex-direction:column;align-items:center;gap:6px}
+#bodyMid{width:min(250px,86vw)}
+#bodyRight .grid10 .slot{width:40px;height:40px}
+#bodyFigure{position:relative;width:212px;height:330px;flex:0 0 auto;transform:scale(.86);transform-origin:top center;margin-bottom:-46px}
+.bp{position:absolute;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
+.bp-head{left:86px;top:6px;width:40px;height:40px;background:#d9a97c}
+.bp-torso{left:76px;top:48px;width:60px;height:96px;background:#8a94a6}
+.bp-armL{left:48px;top:50px;width:24px;height:104px;background:#8a94a6}
+.bp-armR{left:140px;top:50px;width:24px;height:104px;background:#8a94a6}
+.bp-legL{left:78px;top:146px;width:26px;height:120px;background:#5b6273}
+.bp-legR{left:108px;top:146px;width:26px;height:120px;background:#5b6273}
+.bp-socksL{left:78px;top:262px;width:26px;height:26px;background:#c8c4b8}
+.bp-socksR{left:108px;top:262px;width:26px;height:26px;background:#c8c4b8}
+.bp.feet{background:#6b5334}
+.bp.legs{background:#4c5364}
+.bp.chest{background:#7d8496}
+.bp.coat{background:#5f5137}
+.bp.head{background:#b98d63}
+#bodyFigure .eq{position:absolute;width:46px;height:46px;border-radius:8px;background:rgba(0,0,0,.35)}
+#bodyFigure.worn-head .bp-head{background:#8a6a44}
+#bodyFigure.worn-chest .bp-torso{background:#9aa2b4}
+#bodyFigure.worn-coat .bp-armL,#bodyFigure.worn-coat .bp-armR{background:#6f5a3a}
+#bodyFigure.worn-legs .bp-legL,#bodyFigure.worn-legs .bp-legR{background:#3f4657}
+#bodyFigure.worn-socks .bp-socksL,#bodyFigure.worn-socks .bp-socksR{background:#efeade}
+#bodyFigure.worn-feet .bp-socksL,#bodyFigure.worn-feet .bp-socksR{background:#7a5a34}
+#bodyFigure .eq.hover{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.vbar{position:relative;height:14px;border:1px solid rgba(0,0,0,.7);border-radius:4px;background:rgba(0,0,0,.5);overflow:hidden;margin:2px 0 8px}
+.vbar i{position:absolute;left:0;top:0;bottom:0;transform-origin:left;width:100%}
+.vbar span{position:absolute;right:4px;top:-1px;font-size:10px;text-shadow:0 1px 2px #000}
+.vbar.hp i{background:linear-gradient(#ff7a6b,#c22)}
+.vbar.st i{background:linear-gradient(#9fe08a,#3f8f3a)}
+.vbar.fd i{background:linear-gradient(#f5c96b,#c8862a)}
+.vbar.wt i{background:linear-gradient(#7fc4ff,#2a6fa8)}
+.vbar.tp i{background:linear-gradient(#ffb36b,#c8562a)}
+.vbar.xp i{background:linear-gradient(#c9a3ff,#6a3fc0)}
+@media (max-width:700px){
+  .slot{width:40px;height:40px} .slot .ic{width:30px;height:30px}
+  #hotbar{gap:3px}
+  .panel{padding:14px;border-radius:12px}
+}
+@media (pointer:coarse){
+  #tbtns{bottom:calc(62px + var(--safe));grid-template-columns:repeat(4,52px)}
+  .tbtn{width:54px;height:54px;border-radius:13px}
+  #vitals{bottom:calc(126px + var(--safe))}
+  #stick{bottom:calc(140px + var(--safe))}
+  #lookpad{bottom:calc(140px + var(--safe));width:130px;height:130px}
+  #itemname{bottom:calc(60px + var(--safe))}
+}
+@media (pointer:coarse) and (max-width:430px){
+  .slot{width:32px;height:32px}
+  .slot .ic{width:24px;height:24px}
+  #hotbar{gap:2px;padding:2px}
+  #tbtns{grid-template-columns:repeat(4,48px)}
+  .tbtn{width:48px;height:48px}
+  .grid10{grid-template-columns:repeat(10,34px)}
+  .grid10 .slot{width:34px;height:34px}
+  #invGrid .slot{width:46px;height:46px}
+  #bodyFigure{transform:scale(.86);transform-origin:top center}
+}
+</style>
+<style>
+/* ============================================================
+   Survivalcraft 2 visual language layer
+   (black translucent panels / flat light buttons / wide-tracked caps)
+   ============================================================ */
+:root{
+  --sc-font:"Century Gothic","Questrial",Futura,"Avenir Next","Trebuchet MS","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  --bg:#000; --panel:rgba(0,0,0,.84); --panel2:rgba(20,20,20,.9);
+  --line:rgba(255,255,255,.55); --line2:rgba(255,255,255,.22);
+  --txt:#fff; --dim:#b6b6b6; --acc:#fff; --acc2:#cfcfcf;
+  --btn:#c9c9c9; --btn-edge:#fff; --btn-ink:#101010; --sel:rgba(255,255,255,.2);
+  --trk:.16em;
+}
+*{font-family:var(--sc-font)}
+html,body{background:#000;color:var(--txt)}
+.hidden{display:none!important}
+.screen{background:rgba(0,0,0,.8);backdrop-filter:none;-webkit-backdrop-filter:none}
+.panel{width:min(94vw,620px);background:transparent;border:1px solid var(--line);border-radius:0;
+  box-shadow:none;padding:22px 22px 18px;max-height:92vh}
+.panel.wide{width:min(96vw,1060px)}
+.panel h1{background:none;-webkit-text-fill-color:#fff;color:#fff;font-size:clamp(22px,4.6vw,34px);
+  font-weight:400;letter-spacing:.2em;text-transform:uppercase;margin:4px 0 6px}
+.panel h2{color:#fff;font-size:clamp(15px,2.4vw,20px);font-weight:400;letter-spacing:var(--trk);
+  text-align:center;text-transform:uppercase;margin:2px 0 14px}
+.panel .sub{color:var(--dim);font-size:12px;letter-spacing:.12em;line-height:1.7;margin-bottom:16px}
+.divider{background:var(--line2)}
+.credit{color:var(--dim);font-size:11px;letter-spacing:.06em;line-height:1.7}
+.invlabel{color:var(--dim);font-size:11px;letter-spacing:var(--trk);text-transform:uppercase}
+.btn{border-radius:0;border:2px solid var(--btn-edge);background:var(--btn);color:var(--btn-ink);
+  text-transform:uppercase;letter-spacing:.14em;font-size:13px;font-weight:600;padding:11px 10px;margin:6px 0}
+.btn:active{transform:none;background:#fff}
+.btn:disabled{opacity:.4}
+.btn.primary{background:#dcdcdc;border-color:#fff;color:#0c0c0c;font-weight:700}
+.btn.danger{background:#8f8f8f;border-color:#fff;color:#0c0c0c}
+.btn.sm{padding:8px 4px;font-size:11.5px;letter-spacing:.1em;font-weight:600}
+.seg{gap:5px}
+.seg .btn{background:#9d9d9d;border-color:#e8e8e8;color:#111}
+.seg .btn.on{background:#fff;border-color:#fff;color:#000;font-weight:700}
+.frow{font-size:12.5px;letter-spacing:.06em}
+.frow label{color:var(--dim);letter-spacing:.12em;text-transform:uppercase;font-size:11px;
+  flex:0 0 auto;min-width:88px;white-space:nowrap}
+.frow .val{color:#fff}
+input[type=text]{border-radius:0;border:1px solid var(--line);background:rgba(0,0,0,.5);color:#fff;
+  letter-spacing:.06em;font-size:14px}
+input[type=range]{accent-color:#fff}
+
+/* --- slots / grids --- */
+.slot{border-radius:0;background:rgba(255,255,255,.09);border:1px solid var(--line2)}
+.slot.sel{border-color:#fff;background:var(--sel);box-shadow:inset 0 0 0 1px rgba(255,255,255,.5)}
+.slot.red{border-color:#ff5252!important}
+.grid10.hot{border-top:1px solid var(--line2)}
+.tabs{gap:4px}
+.tab{border-radius:0;border:1px solid var(--line2);color:var(--dim);text-transform:uppercase;
+  letter-spacing:.1em;font-size:11px}
+.tab.on{background:#fff;color:#000;border-color:#fff}
+.recipe{border-radius:0;background:rgba(255,255,255,.05);border:1px solid var(--line2)}
+.recipe:hover{background:rgba(255,255,255,.14)}
+.recipe .ic,.recipe .rn,.recipe .rc{color:#fff}
+.world{border-radius:0;background:rgba(255,255,255,.05);border:1px solid var(--line2)}
+.world:hover{background:rgba(255,255,255,.13)}
+.tab,.tbtn,.btn{touch-action:manipulation}
+
+/* --- in-game HUD: SC2 button columns --- */
+#hudLeft,#hudRight{position:absolute;top:calc(8px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;
+  gap:6px;pointer-events:auto;z-index:3}
+#hudLeft{left:calc(8px + env(safe-area-inset-left,0px))}
+#hudRight{right:calc(8px + env(safe-area-inset-right,0px));align-items:flex-end}
+.tbtn{border-radius:0;width:46px;height:46px;background:rgba(0,0,0,.34);border:1px solid var(--line2);
+  color:#e9e9e9;backdrop-filter:none;gap:0;transition:background .12s}
+.tbtn svg{width:24px;height:24px;stroke-width:1.7}
+.tbtn span{display:none}
+.tbtn:active,.tbtn.active{background:rgba(255,255,255,.26);border-color:#fff}
+.tbtn.sm2{width:38px;height:38px}
+.tbtn.sm2 svg{width:19px;height:19px}
+#rowAction{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+#hudRight>#btnMore{align-self:flex-end}
+#flybtns{position:absolute;left:50%;bottom:calc(118px + var(--safe));transform:translateX(-50%);
+  display:flex;flex-direction:row;gap:8px;pointer-events:auto;z-index:3}
+
+/* --- bottom: move / look pads + hotbar --- */
+#stick{left:calc(14px + env(safe-area-inset-left,0px));bottom:calc(10px + var(--safe));
+  width:150px;height:150px;border-radius:0;border:1px solid var(--line2);background:rgba(0,0,0,.22);opacity:.85}
+#stick.on{opacity:1;border-color:rgba(255,255,255,.4)}
+#knob{border-radius:0;background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.5);box-shadow:none;
+  width:52px;height:52px;margin:-26px 0 0 -26px}
+#lookpad{right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(10px + var(--safe));
+  width:150px;height:150px;border-radius:0;border:1px dashed rgba(255,255,255,.22);background:rgba(0,0,0,.16);opacity:.9}
+.padlabel{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:15px;letter-spacing:.24em;
+  color:rgba(255,255,255,.42);text-transform:uppercase;pointer-events:none}
+#hotbar{border-radius:0;background:rgba(0,0,0,.3);border:1px solid var(--line2);padding:3px;gap:3px;
+  bottom:calc(6px + var(--safe))}
+.slot .cnt{font-weight:600;font-size:11px;text-shadow:0 1px 2px #000}
+.slot .dur{border-radius:0;left:2px;right:2px;bottom:2px;height:2px}
+#itemname{border-radius:0;background:rgba(0,0,0,.66);border:1px solid var(--line2);letter-spacing:.12em;
+  font-size:12px;text-transform:uppercase}
+
+/* --- vitals: SC2 segmented bars --- */
+#vitals{left:calc(8px + env(safe-area-inset-left,0px));bottom:calc(172px + var(--safe));gap:3px;
+  transition:opacity .3s;opacity:.95}
+#vitals .vrow{display:flex;align-items:center;gap:6px}
+#vitals .vname{width:34px;font-size:9px;letter-spacing:.1em;color:rgba(255,255,255,.62);text-transform:uppercase}
+.sbar{display:flex;gap:1px;padding:1px;background:rgba(0,0,0,.45);border:1px solid var(--line2)}
+.sbar i{display:block;width:8px;height:9px;background:rgba(255,255,255,.07)}
+.sbar i.f{background:#fff}
+.sbar.hp i.f{background:#cf3b2f} .sbar.st i.f{background:#3fbf3f} .sbar.fd i.f{background:#b4762a}
+.sbar.rs i.f{background:#8f8fd0} .sbar.wt i.f{background:#4a86c8} .sbar.tp i.f{background:#3f8fe0}
+.sbar.xp i.f{background:#f0c063}
+#debug{background:rgba(0,0,0,.5);border:1px solid var(--line2);border-radius:0;color:#e6e6e6;
+  top:calc(226px + env(safe-area-inset-top,0px))}
+#statusMsg{border-radius:0;background:rgba(0,0,0,.62);border:1px solid var(--line2);letter-spacing:.08em}
+.toast{border-radius:0;background:rgba(0,0,0,.78);border:1px solid var(--line2);letter-spacing:.06em}
+#digring{border-radius:0}
+#digring .fill{border-radius:0}
+#crosshair:before,#crosshair:after{background:rgba(255,255,255,.92)}
+#loadbar{border-radius:0;border:1px solid var(--line);background:rgba(255,255,255,.08);height:8px}
+#loadbar i{background:#fff}
+#loadtip{letter-spacing:.14em;text-transform:uppercase;font-size:11px}
+
+/* --- body/food window (SC2 layout) --- */
+.sc2-cols{display:flex;gap:6px;justify-content:space-between;align-items:flex-end;margin:0 4px 8px}
+.sc2-cols span{font-size:15px;letter-spacing:.22em;text-transform:uppercase;color:#fff}
+#bodyTop{gap:14px;flex-wrap:nowrap!important;align-items:flex-start}
+#bodyLeft{flex-direction:row;gap:8px;align-items:flex-start}
+#bodySideBtns{display:flex;flex-direction:column;gap:6px}
+#bodySideBtns .tbtn{width:44px;height:44px;background:rgba(255,255,255,.1);border:1px solid var(--line)}
+#bodyFigure{width:210px;height:300px;transform:none;margin:0;border:1px solid var(--line2);background:rgba(255,255,255,.03)}
+#bodyPortrait{position:absolute;left:0;top:0;width:100%;height:100%;image-rendering:auto}
+.bp{display:none}
+#bodyFigure .eq{width:40px;height:40px;border-radius:0;background:rgba(0,0,0,.4);border:1px solid var(--line2)}
+#bodyMid{flex:0 0 auto;width:min(238px,80vw)}
+#bodyRight{width:auto;flex:1 1 360px;min-width:340px}
+#bodyRight .grid10{grid-template-columns:repeat(9,38px)}
+#bodyRight .grid10 .slot{width:38px;height:38px}
+.statline{display:flex;align-items:center;gap:8px;margin:5px 0}
+.statline .sl{flex:1;color:#7fe07f;font-size:11px;letter-spacing:.12em;text-transform:uppercase;text-align:right}
+.statline .sv{min-width:74px;text-align:right;color:#fff;font-size:13px;letter-spacing:.08em}
+.vbar{height:16px;border-radius:0;border:1px solid var(--line2);background:rgba(0,0,0,.5);display:flex;gap:1px;padding:1px}
+.vbar i{position:static;transform:none!important;width:auto;min-width:3px;flex:1;
+  background:rgba(255,255,255,.07);border-radius:0}
+.vbar.hp i.f,.vbar i.f.hp{background:#cf3b2f} .vbar.st i.f,.vbar i.f.st{background:#3fbf3f}
+.vbar.fd i.f,.vbar i.f.fd{background:#b4762a} .vbar.rs i.f,.vbar i.f.rs{background:#8f8fd0}
+.vbar.wt i.f,.vbar i.f.wt{background:#4a86c8} .vbar.tp i.f,.vbar i.f.tp{background:#3f8fe0}
+.vbar.xp i.f,.vbar i.f.xp{background:#f0c063}
+#bodyMid{display:flex;flex-direction:column;gap:2px}
+.vbar span{position:static;color:#fff;font-size:11px;align-self:center;padding:0 4px}
+
+/* --- statistics screens (pause / vital stats) --- */
+.statgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px 28px;align-items:start}
+.statrow{display:flex;align-items:center;gap:8px;margin:7px 0}
+.statrow .lbl{flex:1;color:#79d97d;font-size:11.5px;letter-spacing:.14em;text-transform:uppercase}
+.statrow .val{min-width:86px;text-align:right;color:#fff;font-size:14px;letter-spacing:.06em}
+.statrow .valbox{border:1px solid var(--line2);background:rgba(255,255,255,.08);padding:5px 10px;
+  min-width:86px;text-align:right;color:#fff;font-size:14px}
+.statlist{display:flex;flex-direction:column;gap:4px;margin:2px 0 4px}
+.slrow{display:flex;gap:12px;font-size:12.5px;letter-spacing:.06em}
+.slrow .k{flex:1;text-align:right;color:var(--dim);text-transform:uppercase;font-size:11.5px;
+  letter-spacing:.12em;padding-top:2px}
+.slrow .v{min-width:44%;color:#fff}
+.stathead{text-align:center;color:#fff;font-size:14px;letter-spacing:.2em;text-transform:uppercase;margin:10px 0 6px}
+
+@media (max-width:760px){
+  #bodyTop{flex-wrap:wrap;justify-content:center}
+  #bodyRight{width:100%}
+  #bodyFigure{width:150px;height:216px}
+  .tbtn{width:42px;height:42px}
+  .tbtn svg{width:22px;height:22px}
+  #hotbar{gap:2px;padding:2px}
+  .slot{width:38px;height:38px}
+  .slot .ic{width:30px;height:30px}
+  #vitals{bottom:calc(150px + var(--safe))}
+}
+@media (max-width:430px){
+  .slot{width:32px;height:32px}
+  .slot .ic{width:25px;height:25px}
+  .grid10{grid-template-columns:repeat(9,33px)}
+  .grid10 .slot{width:33px;height:33px}
+  #bodyRight .grid10{grid-template-columns:repeat(9,33px)}
+  #bodyRight .grid10 .slot{width:33px;height:33px}
+  #stick,#lookpad{width:118px;height:118px}
+  #vitals{bottom:calc(126px + var(--safe))}
+}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="dmgflash"></div><div id="coldflash"></div><div id="hurtvign"></div>
+  <div id="frostB"></div><div id="frostA"></div>
+  <div id="crosshair"></div>
+  <div id="digring"><div class="fill"></div></div>
+  <div id="reticleHint"></div>
+  <div id="vitals"></div>
+  <div id="hotbar"></div>
+  <div id="itemname"></div>
+  <div id="toasts"></div>
+  <div id="statusMsg"></div>
+  <div id="debug" class="hidden"></div>
+  <div id="sleepfade"></div>
+  <div id="hudLeft">
+    <button class="tbtn" id="btnBack" title="暂停 / 返回">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="tbtn" id="btnBody" title="人物 / 食物">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="12" cy="5.4" r="2.6"/><path d="M12 8.6v6.2M7 11.2h10M9 21l3-6.2 3 6.2"/></svg></button>
+    <button class="tbtn" id="btnInventory" title="手上合成">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3.5" y="3.5" width="17" height="17"/><path d="M3.5 12h17M12 3.5v17"/></svg></button>
+    <button class="tbtn sm2" id="btnRecipaedia" title="配方百科">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M6 4h11.5v16H8a2 2 0 0 1-2-2z"/><path d="M6 4v14"/><path d="M10 9h5M10 13h5"/></svg></button>
+  </div>
+  <div id="hudRight">
+    <button class="tbtn sm2" id="btnMore" title="更多操作">
+      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg></button>
+    <div id="rowAction" class="hidden">
+      <button class="tbtn sm2" id="btnCam" title="视角切换">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/></svg></button>
+      <button class="tbtn sm2" id="btnShot" title="截图">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M3.5 8.5h4l1.5-2.5h6l1.5 2.5h4v10h-17z"/><circle cx="12" cy="13" r="3"/></svg></button>
+      <button class="tbtn sm2" id="btnDay" title="时间（创造模式）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></svg></button>
+      <button class="tbtn sm2" id="btnFly" title="飞行（创造模式）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M12 5.5c1.4 0 2.4 1.4 2.4 4.4 3.6.3 6.6 1.7 6.6 3.3 0 1.2-2 1.9-5 2.1l-1.6 3.2h-4.8L8 15.3c-3-.2-5-.9-5-2.1 0-1.6 3-3 6.6-3.3 0-3 1-4.4 2.4-4.4z"/></svg></button>
+      <button class="tbtn sm2" id="btnBolt" title="闪电（创造模式）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5L5.5 13.5H11l-1.5 8L18 10h-5.5z"/></svg></button>
+      <button class="tbtn sm2" id="btnSpawn" title="生成动物（创造模式）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="7" cy="8" r="1.8"/><circle cx="12" cy="6.4" r="1.8"/><circle cx="17" cy="8" r="1.8"/><path d="M12 12c2.6 0 4.4 2 4.4 4.2S14.6 20.4 12 20.4 7.6 18.4 7.6 16.2 9.4 12 12 12z"/></svg></button>
+    </div>
+    <button class="tbtn" id="btnSneak" title="潜行">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="12" cy="5.6" r="2.4"/><path d="M12 9.4v4.4M6.6 11h10.8M9 20.6l3-6.8 3 6.8"/><path d="M8.4 17.4h7.2"/></svg></button>
+    <button class="tbtn" id="btnJump" title="跳跃">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V5"/><path d="M6.5 10.5L12 5l5.5 5.5"/></svg></button>
+    <button class="tbtn" id="btnUse" title="使用 / 放置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M8.5 11.5V6.2a2 2 0 0 1 4 0v5.1"/><path d="M12.5 11.3V4.8a2 2 0 0 1 4 0v6.7"/><path d="M16.5 11.5V8.6a2 2 0 0 1 4 0v6.9a6.8 6.8 0 0 1-6.8 6.8h-.7A7.5 7.5 0 0 1 5.5 14.8v-1.3a2 2 0 0 1 3.4-1.4"/></svg></button>
+  </div>
+</div>
+
+<div id="touch" class="hidden">
+  <div id="stick"><div class="padlabel">Move</div><div id="knob"></div></div>
+  <div id="lookpad"><div class="padlabel">Look</div></div>
+  <div id="flybtns" class="hidden">
+    <button class="tbtn" id="btnUp">▲</button>
+    <button class="tbtn" id="btnDown">▼</button>
+  </div>
+</div>
+
+<div id="screen-loading" class="screen">
+  <div class="panel">
+    <h1>SURVIVALCRAFT</h1>
+    <div class="sub">生存战争 · WEB EDITION</div>
+    <div id="loadbar"><i></i></div>
+    <div id="loadtip">正在生成世界…</div>
+  </div>
+</div>
+
+<div id="screen-menu" class="screen hidden">
+  <div class="panel">
+    <h1>生存战争</h1>
+    <div class="sub">程序化体素世界 · 高写实光栅化渲染 · 手机/PC 通用</div>
+    <div id="worldList"></div>
+    <div id="newWorld" class="hidden">
+      <div class="frow"><label>世界名称</label><input type="text" id="wName" value="新世界" maxlength="16"></div>
+      <div class="frow"><label>种子</label><input type="text" id="wSeed" placeholder="留空随机"></div>
+      <div class="frow"><label>游戏模式</label>
+        <div class="seg" id="modeSeg">
+          <button class="btn sm" data-m="0">创造</button>
+          <button class="btn sm" data-m="1">无害</button>
+          <button class="btn sm on" data-m="2">生存</button>
+          <button class="btn sm" data-m="3">挑战</button>
+          <button class="btn sm" data-m="4">残酷</button>
+        </div>
+      </div>
+      <div id="modeDesc"></div>
+      <div class="frow"><label>世界类型</label>
+        <div class="seg" id="typeSeg">
+          <button class="btn sm on" data-t="0">大陆</button>
+          <button class="btn sm" data-t="1">岛屿</button>
+          <button class="btn sm" data-t="2">山地</button>
+          <button class="btn sm" data-t="3">沙漠</button>
+        </div>
+      </div>
+      <div class="frow"><label>天气</label>
+        <div class="seg" id="wxSeg">
+          <button class="btn sm" data-w="0">晴</button>
+          <button class="btn sm on" data-w="1">循环</button>
+          <button class="btn sm" data-w="2">雨</button>
+          <button class="btn sm" data-w="3">雪</button>
+        </div>
+      </div>
+      <div class="frow"><label>时间</label>
+        <div class="seg" id="timeSeg">
+          <button class="btn sm" data-h="0">清晨</button>
+          <button class="btn sm on" data-h="1">正午</button>
+          <button class="btn sm" data-h="2">黄昏</button>
+          <button class="btn sm" data-h="3">夜晚</button>
+        </div>
+      </div>
+      <div class="frow"><label>画质预设</label>
+        <div class="seg" id="qSeg">
+          <button class="btn sm" data-q="0">流畅</button>
+          <button class="btn sm" data-q="1">均衡</button>
+          <button class="btn sm on" data-q="2">高</button>
+          <button class="btn sm" data-q="3">极致</button>
+        </div>
+      </div>
+    </div>
+    <button class="btn primary" id="btnPlay">开始游戏</button>
+    <button class="btn" id="btnNewWorld">创建新世界</button>
+    <button class="btn" id="btnSettingsMenu">设置</button>
+    <button class="btn" id="btnHelp">帮助</button>
+    <div class="credit">致敬 Igor Kalicinski 的 Survivalcraft<br>纯 Web 技术复刻 · 无外部资源 · 程序化生成一切</div>
+  </div>
+</div>
+
+<div id="screen-pause" class="screen hidden">
+  <div class="panel">
+    <h2 id="pauseTitle">Game Statistics</h2>
+    <div id="pauseInfo" class="statlist"></div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button class="btn primary" id="btnResume" style="flex:2">Resume</button>
+      <button class="btn" id="btnQuit" style="flex:1">Quit</button>
+      <button class="btn" id="btnPauseMore" style="flex:0 0 54px">…</button>
+    </div>
+    <div id="pauseMore" class="hidden" style="margin-top:10px">
+      <div class="divider"></div>
+      <button class="btn" id="btnInvPause">Person · Inventory</button>
+      <button class="btn" id="btnRecipPause">Recipaedia</button>
+      <button class="btn" id="btnSettingsPause">Settings</button>
+      <button class="btn" id="btnHelpPause">Help</button>
+    </div>
+  </div>
+</div>
+
+<div id="screen-stats" class="screen hidden">
+  <div class="panel wide">
+    <h2 id="statTitle">Vital Statistics</h2>
+    <div id="statGrid" class="statgrid"></div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button class="btn primary" id="btnStatsClose" style="flex:2">Return</button>
+      <button class="btn danger" id="btnGiveUp" style="flex:1">Respawn</button>
+    </div>
+  </div>
+</div>
+
+<div id="screen-death" class="screen hidden">
+  <div class="panel">
+    <h1 style="font-size:26px">你死了</h1>
+    <div class="big-hearts" id="deathHearts"></div>
+    <div class="sub" id="deathMsg"></div>
+    <button class="btn primary" id="btnRespawn">重生</button>
+    <button class="btn" id="btnDeathQuit">保存并退出</button>
+  </div>
+</div>
+
+<div id="screen-inv" class="screen hidden">
+  <div class="panel wide">
+    <h2 id="invTitle">手上合成</h2>
+    <div id="craftRow">
+      <div id="craftLeft">
+        <div class="invlabel" id="craftLabel">合成 2×2</div>
+        <div id="invGrid"></div>
+      </div>
+      <div id="craftArrow">➜</div>
+      <div id="craftRight">
+        <div class="invlabel">产物</div>
+        <div id="craftOutWrap"></div>
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div class="invlabel">物品栏</div>
+    <div id="invMain" class="grid10"></div>
+    <div id="invHot" class="grid10 hot"></div>
+    <div class="credit" id="invHint">按住物品拖动到目标格松开放下 · 轻点拿起再点放下 · 右键抓一半 · 长按出现红框后点格子逐格放，再点红框那一格取消分组</div>
+    <div id="creativeBox" class="hidden">
+      <div class="divider"></div>
+      <div class="invlabel">创造物品 · 点一下放进快捷栏 <span id="creativeCount" class="ccount"></span></div>
+      <input type="text" id="creativeSearch" class="csearch" placeholder="搜索方块 / 物品（中文或英文 id）…">
+      <div class="ctabs" id="creativeTabs"></div>
+      <div id="creativeGrid" class="cgrid"></div>
+    </div>
+    <button class="btn primary" id="btnInvClose">关闭</button>
+  </div>
+</div>
+
+<div id="screen-body" class="screen hidden">
+  <div class="panel wide">
+    <div class="sc2-cols"><span>Body / Food</span><span>Inventory</span></div>
+    <div id="bodyTop">
+      <div id="bodyLeft">
+        <div id="bodySideBtns">
+          <button class="tbtn" id="btnStats" title="生命体征">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6.5h16M4 12h16M4 17.5h11"/></svg></button>
+          <button class="tbtn" id="btnSleep" title="睡觉">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 15h16M4 18.5h16"/><path d="M7 15v-3.4h4.6V15"/><path d="M12.6 11.6l3.4-3.6h-3.4l3.4-3.6"/></svg></button>
+        </div>
+        <div id="bodyFigure">
+          <canvas id="bodyPortrait" width="210" height="300"></canvas>
+          <div class="eq slot" id="eq0" data-eq="0" style="left:14px;top:8px"></div>
+          <div class="eq slot" id="eq1" data-eq="1" style="left:14px;top:74px"></div>
+          <div class="eq slot" id="eq2" data-eq="2" style="right:14px;top:74px"></div>
+          <div class="eq slot" id="eq3" data-eq="3" style="left:14px;top:168px"></div>
+          <div class="eq slot" id="eq4" data-eq="4" style="right:14px;top:196px"></div>
+          <div class="eq slot" id="eq5" data-eq="5" style="right:14px;top:262px"></div>
+        </div>
+      </div>
+      <div id="bodyMid">
+        <div class="statline"><span class="sl">生命 Health</span><span class="sv" id="txtHp"></span></div>
+        <div class="vbar" id="barHp"></div>
+        <div class="statline"><span class="sl">体力 Stamina</span><span class="sv" id="txtSta"></span></div>
+        <div class="vbar" id="barSta"></div>
+        <div class="statline"><span class="sl">睡眠 Sleep</span><span class="sv" id="txtRest"></span></div>
+        <div class="vbar" id="barRest"></div>
+        <div class="statline"><span class="sl">食物 Food</span><span class="sv" id="txtFood"></span></div>
+        <div class="vbar" id="barFood"></div>
+        <div class="statline"><span class="sl">潮湿 Wetness</span><span class="sv" id="txtWet"></span></div>
+        <div class="vbar" id="barWet"></div>
+        <div class="statline"><span class="sl">体温 Body Heat</span><span class="sv" id="txtHeat"></span></div>
+        <div class="vbar" id="barHeat"></div>
+        <div class="statline"><span class="sl">经验 Experience</span><span class="sv" id="txtXp"></span></div>
+        <div class="vbar" id="barXp"></div>
+        <div id="multipliers" class="credit" style="text-align:left;max-width:none"></div>
+      </div>
+      <div id="bodyRight">
+        <div id="bodyInvMain" class="grid10"></div>
+        <div id="bodyInvHot" class="grid10 hot"></div>
+        <div class="credit" style="text-align:left">拖动物品到人物图像上：食用 / 穿戴 · 点装备格脱下</div>
+      </div>
+    </div>
+    <div class="divider"></div>
+    <button class="btn primary" id="btnBodyClose">Return</button>
+  </div>
+</div>
+
+<div id="screen-furnace" class="screen hidden">
+  <div class="panel">
+    <h2 id="furnaceTitle">熔炉</h2>
+    <div id="furnaceWrap">
+      <div class="col"><div class="invlabel">原料</div><div id="fIn"></div></div>
+      <div class="col"><div class="fire" id="fFire">🔥</div></div>
+      <div class="col"><div class="invlabel">燃料</div><div id="fFuel"></div><div id="fuelBar"><i></i></div></div>
+      <div class="col" id="cookCol"><div class="invlabel">进度</div><div id="cookBar"><i></i></div></div>
+      <div class="col"><div class="invlabel">产物</div><div id="fOut"></div></div>
+    </div>
+    <div class="invlabel">背包</div>
+    <div id="fInv" class="grid10"></div>
+    <div id="fHot" class="grid10 hot"></div>
+    <button class="btn primary" style="margin-top:10px" id="btnFurnaceClose">关闭</button>
+  </div>
+</div>
+
+<div id="screen-chest" class="screen hidden">
+  <div class="panel">
+    <h2>箱子</h2>
+    <div class="invlabel">箱子</div>
+    <div id="chestGrid" class="grid10"></div>
+    <div class="invlabel">背包</div>
+    <div id="chestInv" class="grid10"></div>
+    <div id="chestHot" class="grid10 hot"></div>
+    <button class="btn primary" style="margin-top:10px" id="btnChestClose">关闭</button>
+  </div>
+</div>
+
+<div id="screen-recip" class="screen hidden">
+  <div class="panel" style="width:min(96vw,780px)">
+    <h2>配方百科 · Recipaedia</h2>
+    <div class="tabs" id="recipTabs"></div>
+    <div class="frow"><input type="text" id="recipSearch" placeholder="搜索物品/方块…"></div>
+    <div id="recipes"></div>
+    <button class="btn primary" style="margin-top:12px" id="btnRecipClose">关闭</button>
+  </div>
+</div>
+
+<div id="screen-settings" class="screen hidden">
+  <div class="panel">
+    <h2>设置</h2>
+    <div class="frow"><label>渲染距离</label><input type="range" id="sRender" min="3" max="16" step="1"><span class="val" id="vRender"></span></div>
+    <div class="frow"><label>视野 FOV</label><input type="range" id="sFov" min="55" max="110" step="1"><span class="val" id="vFov"></span></div>
+    <div class="frow"><label>分辨率缩放</label><input type="range" id="sScale" min="50" max="150" step="5"><span class="val" id="vScale"></span></div>
+    <div class="frow"><label>鼠标灵敏度</label><input type="range" id="sSens" min="20" max="300" step="5"><span class="val" id="vSens"></span></div>
+    <div class="frow"><label>主音量</label><input type="range" id="sVol" min="0" max="100" step="1"><span class="val" id="vVol"></span></div>
+    <div class="frow"><label>背景音乐</label><div class="seg" id="segMusic"><button class="btn sm" data-v="0">关</button><button class="btn sm" data-v="1">开</button></div></div>
+    <div class="frow"><label>状态提示音</label><div class="seg" id="segMsgSound"><button class="btn sm" data-v="0">关</button><button class="btn sm" data-v="1">开</button></div></div>
+    <div class="frow"><label>动态阴影</label><div class="seg" id="segShadow"><button class="btn sm" data-v="0">关</button><button class="btn sm" data-v="1">开</button></div></div>
+    <div class="frow"><label>光影后处理</label><div class="seg" id="segPost"><button class="btn sm" data-v="0">关</button><button class="btn sm" data-v="1">开</button></div></div>
+    <div class="frow"><label>体积光/泛光</label><div class="seg" id="segRay"><button class="btn sm" data-v="0">关</button><button class="btn sm" data-v="1">开</button></div></div>
+    <div class="frow"><label>视差凹凸</label><div class="seg" id="segPom"><button class="btn sm" data-v="0">关</button><button class="btn sm" data-v="1">开</button></div></div>
+    <div class="frow"><label>平滑光照</label><div class="seg" id="segSmooth"><button class="btn sm" data-v="0">关</button><button class="btn sm" data-v="1">开</button></div></div>
+    <div class="frow"><label>显示帧率</label><div class="seg" id="segDebug"><button class="btn sm" data-v="0">关</button><button class="btn sm" data-v="1">开</button></div></div>
+    <div class="frow"><label>手持物品</label><div class="seg" id="segHand"><button class="btn sm" data-v="0">关</button><button class="btn sm" data-v="1">开</button></div></div>
+    <div class="frow"><label>内置鼠标</label><div class="seg" id="segVmouse"><button class="btn sm" data-v="0">关</button><button class="btn sm" data-v="1">开</button></div></div>
+    <div class="frow"><label>内置鼠标速度</label><input type="range" id="sVmouseSens" min="40" max="240" step="10"><span class="val" id="vVmouseSens"></span></div>
+    <button class="btn primary" id="btnSettingsClose">完成</button>
+  </div>
+</div>
+
+<div id="screen-help" class="screen hidden">
+  <div class="panel">
+    <h2>Help · 操作说明</h2>
+    <div style="font-size:13px;line-height:1.9;color:#cfd8e0">
+      <b style="color:#fff">PC：</b>WASD 移动 · 空格跳跃 · Shift 潜行 · Ctrl 冲刺 · 左键破坏 · 右键放置/使用 · 滚轮或 1-9/0 选择 · E 手工合成 · B 人物/食物 · C 切换第一/第三人称 · V 开关创造飞行 · Q 丢弃 · ESC 暂停<br>
+      <b style="color:#fff">手机：</b>左下 MOVE 摇杆移动 · 右侧 LOOK 拖动视角 · 轻点放置/交互 · 长按破坏 · 左上 ◀人物/合成/配方 · 右上「…」展开视角、截图等按钮<br>
+      <b style="color:#fff">背包（拖动）：</b>按住物品拖到目标格松开放下（同种合并、异种与原格交换），拖到空白处松手回原格；原地轻点则粘在指针上，再点一下放下；右键按住抓一半；长按 450ms 出现红框进入逐格模式，拖过每格各放一个。把食物/衣物拖到人物图像上即可食用或穿戴。<br>
+      <b style="color:#fff">内置鼠标：</b>打开物品栏/人物/熔炉/箱子时指针保持捕获（拖动不会跑出窗口），按 <b>`</b> 键释放捕获恢复系统光标、再按一次重新捕获；失锁会自动退回真实光标。可在设置里关闭「内置鼠标」。<br>
+      <b style="color:#fff">按住 <b>Alt</b>：</b>游戏中临时放开鼠标（不暂停），可以直接点击屏幕上的按钮/快捷栏，松开 Alt 自动重新锁定。<br>
+      <b style="color:#fff">生存：</b>打树拿木头 → 木板/工作台 → 木镐挖石头 → 石/铜/铁/钻石工具。夜晚与洞穴会刷出熊、狼、鬣狗，满月夜会出现狼人。火把与营火可照明取暖。<br>
+      <b style="color:#fff">农耕：</b>用铲子把泥土/草方块变成耕地（靠近水会变成湿耕地），种下黑麦种子，等它抽穗变黄后收割得到黑麦，可烤面包。<br>
+      <b style="color:#fff">骑乘：</b>击杀马或骆驼可得皮革，8 张皮革在工作台围成一圈（中间留空）合成马鞍；手持马鞍对准马/骆驼右键（手机轻点）即可骑上，WASD/摇杆骑行、空格跳跃、拖动视角转向，Shift 或 R 下马。马与骆驼的跑速比步行快得多，长途赶路首选。<br>
+      <b style="color:#fff">气候：</b>世界有春夏秋冬四季（每季 3 天），冬季更容易下雪、作物生长慢，秋季树叶转黄。<br>
+      <b style="color:#fff">体温：</b>雪原、夜晚、水中有失温风险，皮革/毛皮衣物与火源保暖；穿戴越多层越保暖（保暖值以 CLO 显示）。<br>
+      <b style="color:#fff">睡觉：</b>在柔软方块上、头顶 9 格有遮蔽时，点 Body/Food 窗口里的 Zzz 按钮睡到天亮。
+    </div>
+    <button class="btn primary" id="btnHelpClose">Return</button>
+  </div>
+</div>
+
+<div id="cursorItem"></div>
+<div id="dragGhost"><span class="cnt"></span></div>
+<div id="vmouseHint">鼠标已捕获 · 按住拖动物品 · 按 <b>`</b> 释放鼠标</div>
+<div id="splitHint">分组中 · 点格子放一个 · 再点红框那一格取消</div>
+<div id="freeHint">已释放鼠标 · 可以点击屏幕上的按钮 · 松开 <b>Alt</b> 继续游戏</div>
+<div id="tip"></div>
+
+<script src="js/util.js"></script>
+<script src="js/blocks.js"></script>
+<script src="js/textures.js"></script>
+<script src="js/worldgen.js"></script>
+<script src="js/world.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/player.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

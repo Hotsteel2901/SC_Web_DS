@@ -1,0 +1,9 @@
+# 运行时产物（无头 Chrome 的 profile 与验证截图输出）
+tools/.chrome-profile/
+tools/out/
+*.log
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini

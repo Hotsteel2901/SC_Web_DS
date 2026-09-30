@@ -1,0 +1,44 @@
+import { connect, sleep } from './cdp.mjs';
+const c=await connect(9222);
+const errs=[];
+c.on(m=>{ if(m.method==='Runtime.exceptionThrown') errs.push((m.params.exceptionDetails.exception?.description||'').split('\n')[0]); });
+await c.send('Page.enable'); await c.send('Runtime.enable');
+await c.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});
+await c.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+await c.go("http://127.0.0.1:8099/index.html");
+await c.waitFor('!!(window.SC&&SC.R&&SC.R.ready&&!document.getElementById("screen-menu").classList.contains("hidden"))',120000);
+let pass=0,fail=0;
+const chk=(n,g,w)=>{const ok=JSON.stringify(g)===JSON.stringify(w);console.log((ok?'  PASS ':'  FAIL ')+n+' = '+JSON.stringify(g)+(ok?'':' want '+JSON.stringify(w)));ok?pass++:fail++;};
+await c.eval('localStorage.clear();SC.settings.vmouse=1;document.getElementById("modeSeg").querySelector(\'[data-m="0"]\').click();document.getElementById("btnPlay").click();');
+await c.waitFor('window.SC&&SC.G&&SC.G.started',180000);
+await sleep(2500);
+chk('触屏设备识别为 touch', await c.eval('SC.UI.touch'), true);
+// 手机上触摸打开物品栏
+await c.eval('SC.UI.openInventory(false);SC.UI.LONG_PRESS=100000;'); await sleep(500);
+chk('触屏不捕获指针（无内置鼠标）', await c.eval('!!document.pointerLockElement'), false);
+chk('虚拟光标未启用', await c.eval('(()=>{const v=document.getElementById("vcursor");return !v || !v.classList.contains("on");})()'), true);
+const r=(sel,i)=>c.eval(`(()=>{const e=document.querySelectorAll('${sel}')[${i}];const b=e.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2};})()`);
+const inv=i=>c.eval(`(s=>s?s.id+':'+s.count:null)(SC.G.player.inv[${i}])`);
+const touch=async(type,x,y)=>{
+  const pts = type==='touchEnd'?[]:[{x,y,id:1,radiusX:8,radiusY:8,force:1}];
+  await c.send('Input.dispatchTouchEvent',{type,touchPoints:pts});
+};
+const a=await r('#invHot .slot',0), b=await r('#invMain .slot',20);
+await touch('touchStart',a.x,a.y); await sleep(120);
+await touch('touchMove',(a.x+b.x)/2,(a.y+b.y)/2); await sleep(120);
+await touch('touchMove',b.x,b.y); await sleep(120);
+await touch('touchEnd',b.x,b.y); await sleep(300);
+chk('手指拖动：源格空', await inv(0), null);
+chk('手指拖动：目标格收到', await inv(30), 'grass:64');
+// 触摸轻点 = 粘手
+const t=await r('#invMain .slot',1), u=await r('#invMain .slot',7);
+await touch('touchStart',t.x,t.y); await sleep(100); await touch('touchEnd',t.x,t.y); await sleep(250);
+chk('轻点拿起（粘手）', await c.eval('SC.UI.hand?SC.UI.hand.item.id:"-"'), 'marble');
+await touch('touchStart',u.x,u.y); await sleep(100); await touch('touchEnd',u.x,u.y); await sleep(250);
+chk('再点放下', await inv(17), 'marble:64');
+chk('手已清空', await c.eval('SC.UI.hand?1:0'), 0);
+chk('无 JS 异常', errs.length, 0);
+if(errs.length) console.log(errs);
+console.log('\n'+pass+' 通过 / '+fail+' 失败');
+c.close();
+process.exit(fail?1:0);

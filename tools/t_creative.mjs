@@ -1,0 +1,41 @@
+import { connect, sleep } from './cdp.mjs';
+const c=await connect(9222);
+const errs=[];
+c.on(m=>{ if(m.method==='Runtime.exceptionThrown') errs.push((m.params.exceptionDetails.exception?.description||'').split('\n')[0]); });
+await c.send('Page.enable'); await c.send('Runtime.enable');
+await c.send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+let pass=0,fail=0;
+const chk=(n,g,w)=>{const ok=JSON.stringify(g)===JSON.stringify(w);console.log((ok?'  PASS ':'  FAIL ')+n+' = '+JSON.stringify(g)+(ok?'':' want '+JSON.stringify(w)));ok?pass++:fail++;};
+await c.go("http://127.0.0.1:8099/index.html");
+await c.waitFor('!!(window.SC&&SC.R&&SC.R.ready&&!document.getElementById("screen-menu").classList.contains("hidden"))',120000);
+await c.eval('SC.settings.vmouse=0;document.getElementById("modeSeg").querySelector(\'[data-m="0"]\').click();document.getElementById("btnPlay").click();');
+await c.waitFor('window.SC&&SC.G&&SC.G.started',180000);
+await sleep(1500);
+await c.key('KeyE','e',69); await sleep(500);
+chk('创造模式显示全物品面板', await c.eval(`!document.getElementById('creativeBox').classList.contains('hidden')`), true);
+chk('面板条目数 > 100', await c.eval(`document.querySelectorAll('#creativeGrid .cslot').length>100`), true);
+console.log('    条目数 =', await c.eval(`document.querySelectorAll('#creativeGrid .cslot').length`), ' 计数文字 =', await c.eval(`document.getElementById('creativeCount').textContent`));
+// 搜索
+await c.eval(`(()=>{const el=document.getElementById('creativeSearch');el.value='钻石';el.dispatchEvent(new Event('input'));})()`); await sleep(200);
+const n1=await c.eval(`document.querySelectorAll('#creativeGrid .cslot').length`);
+chk('搜索「钻石」有结果且变少', n1>0 && n1<20, true);
+console.log('    搜索命中 =', n1, await c.eval(`[...document.querySelectorAll('#creativeGrid .cslot')].map(e=>e.title).slice(0,6).join(' | ')`));
+await c.eval(`(()=>{const el=document.getElementById('creativeSearch');el.value='';el.dispatchEvent(new Event('input'));})()`); await sleep(150);
+// 分类
+await c.eval(`document.querySelectorAll('#creativeTabs .tab')[1].click()`); await sleep(200);
+const n2=await c.eval(`document.querySelectorAll('#creativeGrid .cslot').length`);
+console.log('    「方块」分类 =', n2);
+chk('分类过滤生效', n2>20 && n2<200, true);
+await c.eval(`document.querySelectorAll('#creativeTabs .tab')[0].click()`); await sleep(150);
+// 点击放入
+await c.eval('SC.G.player.inv[3]=null');
+const before=await c.eval('(s=>s?s.id:null)(SC.G.player.inv[3])');
+const box=await c.eval(`(()=>{const e=document.querySelectorAll('#creativeGrid .cslot')[5];const b=e.getBoundingClientRect();return{x:b.left+b.width/2,y:b.top+b.height/2};})()`);
+await c.click(box.x,box.y); await sleep(300);
+chk('点一下放进快捷栏空位', await c.eval('(s=>s?s.id+":"+s.count:null)(SC.G.player.inv[3])!==null'), true);
+console.log('    inv3 =', await c.eval('(s=>s?s.id+":"+s.count:null)(SC.G.player.inv[3])'));
+chk('无 JS 异常', errs.length, 0);
+if(errs.length) console.log(errs.slice(0,3));
+console.log('\n'+pass+' 通过 / '+fail+' 失败');
+c.close();
+process.exit(fail?1:0);

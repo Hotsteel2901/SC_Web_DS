@@ -1,0 +1,23 @@
+import { connect, sleep } from './cdp.mjs';
+const c=await connect(9222);
+await c.send('Page.enable'); await c.send('Runtime.enable');
+await c.send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+await c.go("http://127.0.0.1:8099/index.html");
+await c.waitFor('!!(window.SC&&SC.R&&SC.R.ready&&!document.getElementById("screen-menu").classList.contains("hidden"))',120000);
+await c.eval(`document.getElementById("modeSeg").querySelector('[data-m="0"]').click();
+  document.getElementById("wSeed").value="20240918";
+  document.getElementById("typeSeg").querySelector('[data-t="1"]').click();
+  document.getElementById("timeSeg").querySelector('[data-h="1"]').click();
+  document.getElementById("qSeg").querySelector('[data-q="2"]').click();
+  document.getElementById("btnPlay").click();`);
+await c.waitFor('window.SC&&SC.G&&SC.G.started',180000);
+await sleep(9000);
+await c.eval('SC.R.scaleMul=1;SC.R.applySettings();SC.R.resize();SC.G.player.pitch=-0.12;');
+await sleep(2500);
+await c.shot('media/verify/dev_scene.png');
+console.log('fps', await c.eval('SC.G.fps.toFixed(1)'), 'draws', await c.eval('SC.R.stats.draws'));
+// 物品栏 + 内置鼠标
+await c.key('KeyE','e',69); await sleep(900);
+await c.shot('media/verify/dev_inventory.png');
+console.log('lock', await c.eval('!!document.pointerLockElement'), 'vcursor', await c.eval('document.getElementById("vcursor").classList.contains("on")'));
+c.close();
