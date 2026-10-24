@@ -569,6 +569,14 @@ UI.bindDragGlobal = function(){
    any means (Esc, alt-tab, a denied request) drops back to the real cursor
    without disturbing a drag in progress.
 --------------------------------------------------------------------------*/
+/* Pointer lock can throw (iframes / headless) or reject asynchronously; both
+   used to surface as noisy uncaught errors when a world was started. */
+function tryLock(cv){
+  if(!cv || !cv.requestPointerLock) return;
+  try{ const r=cv.requestPointerLock(); if(r && r.catch) r.catch(()=>{}); }catch(e){}
+}
+UI._tryLock=tryLock;
+
 UI.vmouseWant = function(){
   return !UI.touch && !!(SC.settings && SC.settings.vmouse) && !!VM_SCREENS[UI.open||''];
 };
@@ -1051,9 +1059,9 @@ UI.openStats = function(){
 };
 UI.refreshStats = function(){
   const p=UI.game.player;
-  const modes=['Creative','Harmless','Survival','Challenging','Cruel'];
+  const modes=['创造','无害','生存','挑战','残酷'];
   const t=D('statTitle');
-  if(t) t.textContent='Adventurer, Level '+p.level+' · '+(modes[p.mode]||'Survival');
+  if(t) t.textContent='冒险者 · '+p.level+' 级 · '+(modes[p.mode]||'生存');
   const g=D('statGrid');
   if(!g) return;
   const {a,warm}=p.armorPoints();
@@ -1255,7 +1263,7 @@ UI.bindButtons = function(){
   const kick=()=>{ SC.AU.init(); SC.AU.resume(); if(SC.settings.music===undefined||SC.settings.music) SC.AU.startMusic(); };
   window.addEventListener('pointerdown',kick,{once:true});
   window.addEventListener('touchstart',kick,{once:true});
-  D('btnResume').onclick=()=>{ kick(); UI.setScreen(null); if(!UI.touch && SC.R.canvas.requestPointerLock) SC.R.canvas.requestPointerLock(); };
+  D('btnResume').onclick=()=>{ kick(); UI.setScreen(null); if(!UI.touch) tryLock(SC.R.canvas); };
   D('btnInvPause').onclick=()=>UI.openInventory(false);
   D('btnRecipPause').onclick=()=>UI.openRecip();
   D('btnSettingsPause').onclick=()=>{ UI.returnTo='screen-pause'; UI.setScreen('screen-settings'); };
@@ -1401,7 +1409,7 @@ UI.updatePauseInfo = function(){
     ['Position 位置', p.x.toFixed(0)+', '+p.y.toFixed(0)+', '+p.z.toFixed(0)],
     ['In World 时间', (day<10?'0':'')+day+':00 · 第 '+((g.time/900|0)+1)+' 天'],
     ['Weather 天气', w.weather.snowing?'Snow 雪':w.weather.raining?'Rain 雨':'Clear 晴'],
-    ['Creatures 生物', g.entities.filter(e=>e.def).length+' / '+g.entities.filter(e=>!e.def).length+' items'],
+    ['Creatures 生物', g.entities.filter(e=>e.def).length+' 只 / '+g.entities.filter(e=>!e.def).length+' 个掉落物'],
     ['FPS', g.fps.toFixed(0)+' · '+SC.R.stats.draws+' draws']
   ];
   D('pauseInfo').innerHTML=rows.map(r=>'<div class="slrow"><span class="k">'+r[0]+'</span><span class="v">'+r[1]+'</span></div>').join('');
@@ -1461,7 +1469,7 @@ UI.bindKeyboard = function(){
         if(UI.holdFree){
           UI.holdFree=false;
           UI.freeHint(false);
-          if(g.started && !UI.open && !UI.touch && SC.R.canvas.requestPointerLock) SC.R.canvas.requestPointerLock();
+          if(g.started && !UI.open && !UI.touch) tryLock(SC.R.canvas);
         }
         break;
     }
@@ -1533,7 +1541,7 @@ UI.bindPointer = function(){
     SC.AU.init(); SC.AU.resume();
     if(e.pointerType==='mouse'){
       if(UI.holdFree) return;                 /* held Alt: let HUD buttons have the click */
-      if(document.pointerLockElement!==canvas) canvas.requestPointerLock&&canvas.requestPointerLock();
+      if(document.pointerLockElement!==canvas) tryLock(canvas);
       return;
     }
     e.preventDefault();

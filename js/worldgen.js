@@ -320,13 +320,15 @@ class WorldGen {
       if(below === ID.grass){
         const r = U.hash2(x,z,this.seed+55);
         if(biome===BIOME.FOREST || biome===BIOME.PLAINS || biome===BIOME.SWAMP){
-          if(r < 0.30) blocks[topIdx] = ID.tall_grass;
-          else if(r < 0.345) blocks[topIdx] = ID.flower_white;
-          else if(r < 0.375) blocks[topIdx] = ID.flower_red;
-          else if(r < 0.405) blocks[topIdx] = ID.flower_yellow;
-          else if(r < 0.415) blocks[topIdx] = ID.pumpkin;
+          /* Sparse clumps of grass and the occasional flower: a tuft on every
+             third block turned the plains into a wall of noodles. */
+          if(r < 0.170) blocks[topIdx] = ID.tall_grass;
+          else if(r < 0.192) blocks[topIdx] = ID.flower_white;
+          else if(r < 0.208) blocks[topIdx] = ID.flower_red;
+          else if(r < 0.226) blocks[topIdx] = ID.flower_yellow;
+          else if(r < 0.232) blocks[topIdx] = ID.pumpkin;
         } else if(biome===BIOME.TAIGA || biome===BIOME.SNOW){
-          if(r < 0.12) blocks[topIdx] = ID.tall_grass;
+          if(r < 0.075) blocks[topIdx] = ID.tall_grass;
         }
       } else if(below === ID.sand && biome===BIOME.DESERT){
         const r = U.hash2(x,z,this.seed+56);

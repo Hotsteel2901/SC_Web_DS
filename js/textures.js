@@ -424,17 +424,34 @@ function wbTex(seed, face){
 E('workbench_top', wbTex(2020,'top'));
 E('workbench_side', wbTex(2021,'side'));
 E('workbench_front', wbTex(2022,'front'));
+/* A tuft is a clump of blades, not a bundle of single-pixel wires: each blade
+   gets a dark base, a bright tip and a one-pixel shadow side, so it still reads
+   as grass when the texture is minified at distance. */
 def('tall_grass',(d,H,rng)=>{
   clear(d);
   const R=U.mulberry32(2121);
-  for(let i=0;i<26;i++){
-    const x=((R()*58)|0)+3, h=20+R()*34, bend=(R()*8-4);
-    for(let k=0;k<h;k++){
-      const t=k/h;
-      const xx=x+(bend*t)|0, yy=63-k;
-      const col = 60+((R()*40)|0);
-      px2(d,xx,yy, col*0.55, col+50, col*0.45, 255);
-      if(k>h*0.7) px2(d,xx+1,yy, col*0.5, col+30, col*0.4, 255);
+  const tufts=[[12,54],[20,40],[27,58],[35,36],[43,50],[52,44],[58,32]];
+  for(const t of tufts){
+    const cx=t[0], tall=t[1];
+    const blades=3+((R()*3)|0);
+    for(let b=0;b<blades;b++){
+      const x=cx+((R()*7)|0)-3;
+      const h=tall*(0.65+R()*0.45);
+      const bend=(R()*7-3.5);
+      const w=R()<0.45?2:1;
+      for(let k=0;k<h;k++){
+        const f=k/h;
+        const xx=x+(bend*f*f)|0, yy=63-k;
+        const r=34+92*f, g=68+104*f, bl=28+40*f;
+        px2(d,xx,yy, r, g, bl, 255);
+        if(w===2) px2(d,xx+1,yy, r*0.86, g*0.9, bl*0.86, 255);
+        if(k>h*0.72) px2(d,xx+(w===2?0:1),yy, r*1.12, g*1.1, bl*1.16, 235);
+      }
+      /* seed head on a few stems */
+      if(R()<0.22){
+        const xx=x+(bend)|0;
+        for(let k=0;k<3;k++) px2(d,xx-1+(k&1),63-h-k, 132,164,80, 255);
+      }
     }
   }
 });
@@ -545,22 +562,52 @@ E('germanium_ore', oreTex('granite',3434,[170,180,210],[110,120,160],[220,230,25
 E('diamond_ore', oreTex('granite',3535,[110,220,226],[50,150,170],[220,255,255]));
 def('torch',(d,H,rng)=>{
   clear(d);
-  for(let y=26;y<64;y++){ rect(d,28,y,35,y, 120,84,48,255); rect(d,28,y,30,y, 160,116,68,255); rect(d,33,y,35,y, 90,62,36,255); H[y*64+30]=0.8; }
-  rect(d,29,20,34,26, 255,170,60,255);
-  rect(d,30,14,33,21, 255,220,110,255);
-  rect(d,31,10,32,16, 255,245,190,255);
-  px2(d,31,8,255,250,220,255); px2(d,32,9,255,250,220,255);
+  /* a torch should read as a fist-sized stick, not a one-texel wire */
+  for(let y=24;y<64;y++){
+    rect(d,26,y,37,y, 118,82,46,255);
+    rect(d,26,y,28,y, 168,122,72,255);
+    rect(d,35,y,37,y, 84,56,32,255);
+    px2(d,27,y, 190,142,86,255);
+    H[y*64+31]=0.85;
+  }
+  /* flame: layered teardrop with a hot core */
+  for(let y=8;y<25;y++){
+    const f=(24-y)/17;
+    const half=1+6*Math.sin(Math.min(1,f*1.2)*Math.PI*0.55);
+    for(let x=Math.round(31.5-half);x<=Math.round(31.5+half);x++){
+      const e=Math.abs(x-31.5)/Math.max(1,half);
+      let r=255,g=150,b=40;
+      if(e<0.45){ r=255; g=226; b=120; }
+      else if(e>0.82){ r=214; g=82; b=24; }
+      px2(d,x,y,r,g,b,255);
+    }
+  }
+  for(let y=14;y<24;y++) px2(d,31,y,255,250,210,255), px2(d,32,y,255,250,210,255);
 });
 def('fire',(d,H,rng)=>{
   clear(d);
-  for(let y=0;y<64;y++) for(let x=0;x<64;x++){
-    const g=fbm(3636,x*1.6, y*1.2, 4);
-    const v=U.clamp(1-y/64,0,1)*g*1.6;
-    if(v>0.25){
-      const t=U.clamp((v-0.25)/0.75,0,1);
-      px2(d,x,y, 255, 90+t*150, 20+t*60, 255);
+  /* Separate flame tongues with transparent gaps.  The old version filled the
+     whole lower tile, so a campfire read as one glowing orange slab. */
+  const R=U.mulberry32(3636);
+  const tongues=[];
+  for(let i=0;i<7;i++) tongues.push({x:10+i*6.5+R()*3, w:3+R()*3.5, h:26+R()*26, sway:R()*7-3.5, ph:R()*6.28});
+  for(const t of tongues){
+    for(let k=0;k<t.h;k++){
+      const f=k/t.h;
+      const cx=t.x + Math.sin(f*3.1+t.ph)*t.sway*f;
+      const half=t.w*(0.55+0.45*(1-f))*(1-f*0.55);
+      for(let x=Math.floor(cx-half);x<=Math.ceil(cx+half);x++){
+        const e=Math.abs(x-cx)/Math.max(1,half);
+        const yy=63-k;
+        let r=255, g=120+f*120, b=24+f*40;
+        if(e<0.42){ r=255; g=214+f*36; b=96+f*60; }
+        else if(e>0.80){ r=206; g=64; b=20; }
+        px2(d,x,yy,r,g,b,255);
+      }
     }
   }
+  /* embers / sparks at the tips */
+  for(let i=0;i<10;i++) px2(d, (8+R()*48)|0, (36+R()*26)|0, 255, 228, 150, 255);
 });
 def('ember',(d,H,rng)=>{
   clear(d);

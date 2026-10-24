@@ -58,6 +58,11 @@ async function boot(){
   bindMenu();
   let rsT=null;
   window.addEventListener('resize',()=>{ clearTimeout(rsT); rsT=setTimeout(()=>{ try{ R.resize(); }catch(e){} },250); });
+  /* layout can change without a window resize (HUD shown/hidden, fullscreen,
+     mobile chrome); keep the backing store in sync with the CSS box. */
+  if(window.ResizeObserver){
+    try{ new ResizeObserver(()=>{ try{ R.syncSize(); }catch(e){} }).observe(D('gl')); }catch(e){}
+  }
   window.addEventListener('orientationchange',()=>{ setTimeout(()=>{ try{ R.resize(); }catch(e){} },400); });
   requestAnimationFrame(loop);
 }
@@ -133,7 +138,7 @@ async function createNewWorld(){
   const name=(D('wName').value||'新世界').slice(0,16);
   const seed=seedFrom(D('wSeed').value);
   const m=G.menu;
-  const world={id:newId(), name, seed, type:m.type, mode:m.mode, weather:m.weather, timeOfDay:[0.28,0.5,0.72,0.95][m.timeH], saved:Date.now()};
+  const world={id:newId(), name, seed, type:m.type, mode:m.mode, weather:m.weather, timeOfDay:[0.28,0.5,0.745,0.95][m.timeH], saved:Date.now()};
   SC.settings.quality=m.quality; SC.saveSettings();
   startWorld(world);
 }
@@ -362,8 +367,8 @@ G.blockParticles=function(x,y,z,count,id){
     G.particles.push({
       x:x+0.2+Math.random()*0.6, y:y+0.2+Math.random()*0.6, z:z+0.2+Math.random()*0.6,
       vx:(Math.random()-0.5)*3, vy:1+Math.random()*3, vz:(Math.random()-0.5)*3,
-      life:0.6+Math.random()*0.5, max:1.1, size:0.10+Math.random()*0.06,
-      tile, stretch:1, cr:1,cg:1,cb:1,a:1, grav:16, rx:0
+      life:0.6+Math.random()*0.5, max:1.1, size:0.055+Math.random()*0.035,
+      tile, stretch:1, cr:1,cg:1,cb:1,a:0.85, grav:16, rx:Math.random()*6.283
     });
   }
 };
@@ -532,16 +537,27 @@ function updateEnv(dt){
   const warm=smoothstep(0.35,0.0,Math.abs(sd[1]));
   /* SC2-ish balance: warm directional sun, restrained ambient so the
      mid tones stay readable instead of washing out */
-  G.sunColor[0]=(0.05+day*1.02)*dim + warm*0.40*day;
-  G.sunColor[1]=(0.07+day*0.94)*dim + warm*0.13*day;
-  G.sunColor[2]=(0.12+day*0.80)*dim;
-  G.skyAmbient[0]=(0.10+day*0.24)*dim;
-  G.skyAmbient[1]=(0.12+day*0.29)*dim;
-  G.skyAmbient[2]=(0.17+day*0.38)*dim;
+  G.sunColor[0]=(0.06+day*0.98)*dim + warm*0.38*day;
+  G.sunColor[1]=(0.07+day*0.95)*dim + warm*0.15*day;
+  G.sunColor[2]=(0.12+day*0.86)*dim;
+  G.skyAmbient[0]=(0.12+day*0.28)*dim;
+  G.skyAmbient[1]=(0.14+day*0.32)*dim;
+  G.skyAmbient[2]=(0.19+day*0.40)*dim;
+  /* warm horizon fill at sunrise/sunset: the sun grazes the ground there, so
+     direct light is ~0 and the landscape went black while the sky was orange */
+  G.skyAmbient[0]+=warm*0.20;
+  G.skyAmbient[1]+=warm*0.085;
+  G.skyAmbient[2]+=warm*0.025;
+  /* moonlight: the directional sun is below the horizon at night, so without a
+     floor the terrain collapsed to near-black instead of SC2's dim blue night */
+  const nightF=Math.max(0,1-day*2.2);
+  G.skyAmbient[0]+=nightF*0.050;
+  G.skyAmbient[1]+=nightF*0.062;
+  G.skyAmbient[2]+=nightF*0.105;
   G.fogColor[0]=(0.06+day*0.50)*dim + warm*0.22*day;
   G.fogColor[1]=(0.07+day*0.58)*dim + warm*0.05*day;
   G.fogColor[2]=(0.13+day*0.70)*dim;
-  G.cloudCover=0.16 + (wx.raining?0.55:0) + (wx.snowing?0.4:0);
+  G.cloudCover=0.30 + (wx.raining?0.50:0) + (wx.snowing?0.36:0);
   /* Wind strength for the swaying vegetation/torch shader.  This used to be
      read as g.sway but was never assigned anywhere, so the uniform was NaN and
      every vertex that opts into the sway branch (grass, flowers, saplings, rye,
@@ -553,16 +569,19 @@ function updateEnv(dt){
   G.fogRange=dist*0.46*(wx.raining?0.72:1)*(wx.snowing?0.8:1);
   G.exposure=0.98 - (wx.raining?0.22:0) + (G.flash||0)*0.55;
   const biome=world.biomeAt(Math.floor(G.player.x),Math.floor(G.player.z));
-  const tints={0:[0.46,0.62,0.5],1:[0.58,0.68,0.46],2:[0.52,0.68,0.44],3:[0.44,0.62,0.38],4:[0.72,0.66,0.4],5:[0.58,0.66,0.56],6:[0.46,0.6,0.48],7:[0.52,0.64,0.46],8:[0.44,0.58,0.4]};
+  /* Biome tints MULTIPLY an already-green texture; the old values (0.46-0.72)
+     doubled the saturation and turned every lawn into neon.  These stay close to
+     neutral and let the albedo carry the hue, the way SC2's biome colours do. */
+  const tints={0:[0.72,0.82,0.64],1:[0.80,0.86,0.66],2:[0.78,0.86,0.64],3:[0.72,0.82,0.60],4:[0.86,0.84,0.64],5:[0.76,0.84,0.72],6:[0.74,0.82,0.66],7:[0.76,0.84,0.66],8:[0.70,0.80,0.62]};
   const tb=tints[biome]||tints[2];
   const sTint=[[1.06,1.0,0.95],[1.0,1.02,0.9],[1.05,0.86,0.62],[0.86,0.9,0.95]][season]||[1,1,1];
   const t=[tb[0]*sTint[0], tb[1]*sTint[1], tb[2]*sTint[2]];
   G.grassTint[0]=U.lerp(G.grassTint[0],t[0],Math.min(1,dt*2));
   G.grassTint[1]=U.lerp(G.grassTint[1],t[1],Math.min(1,dt*2));
   G.grassTint[2]=U.lerp(G.grassTint[2],t[2],Math.min(1,dt*2));
-  const fTint=[[0.72,1.0,0.62],[0.66,0.96,0.5],[0.92,0.62,0.26],[0.6,0.68,0.66]][season]||[0.72,1.0,0.62];
+  const fTint=[[0.88,1.0,0.78],[0.84,0.98,0.72],[0.96,0.76,0.46],[0.78,0.84,0.80]][season]||[0.88,1.0,0.78];
   G.foliageTint=fTint;
-  G.spruceTint=[[0.62,0.9,0.66],[0.58,0.88,0.6],[0.7,0.72,0.42],[0.52,0.66,0.6]][season]||[0.62,0.9,0.66];
+  G.spruceTint=[[0.80,0.94,0.82],[0.76,0.92,0.78],[0.84,0.82,0.58],[0.70,0.80,0.74]][season]||[0.80,0.94,0.82];
   G.hostileActive=day<0.35;
 }
 
@@ -596,8 +615,8 @@ function updateParticles(dt){
       const a=Math.random()*6.283, r=Math.random()*22;
       const x=p.x+Math.cos(a)*r, z=p.z+Math.sin(a)*r;
       const gy=world.topSolidY(x,z)+1;
-      if(wx.snowing) arr.push({weather:1,x,y:p.y+9+Math.random()*7,z,gy,vx:(Math.random()-0.5)*0.4,vy:-2.2-Math.random(),vz:(Math.random()-0.5)*0.4,life:9,max:9,size:0.055,tile:SC.TJ.layer['white'],stretch:1,cr:1,cg:1,cb:1,a:0.95,grav:0,rx:Math.random()*6});
-      else arr.push({weather:1,x,y:p.y+10+Math.random()*6,z,gy,vx:-1.2,vy:-24-Math.random()*6,vz:0,life:1.4,max:1.4,size:0.02,tile:SC.TJ.layer['white'],stretch:5,cr:0.62,cg:0.72,cb:0.95,a:0.5,grav:0,rx:0});
+      if(wx.snowing) arr.push({weather:1,x,y:p.y+9+Math.random()*7,z,gy,vx:(Math.random()-0.5)*0.4,vy:-2.2-Math.random(),vz:(Math.random()-0.5)*0.4,life:9,max:9,size:0.075,tile:SC.TJ.layer['white'],stretch:1,cr:1,cg:1,cb:1,a:0.95,grav:0,rx:Math.random()*6});
+      else arr.push({weather:1,x,y:p.y+10+Math.random()*6,z,gy,vx:-1.2,vy:-24-Math.random()*6,vz:0,life:1.4,max:1.4,size:0.032,tile:SC.TJ.layer['white'],stretch:6,cr:0.62,cg:0.72,cb:0.95,a:0.55,grav:0,rx:0});
     }
   }
   for(let i=arr.length-1;i>=0;i--){
@@ -838,9 +857,11 @@ function updateCamera(dt){
   const rl=Math.hypot(dir[2],dir[0])||1;
   camera.right[0]=-dir[2]/rl; camera.right[1]=0; camera.right[2]=dir[0]/rl;
   const rx=camera.right;
-  camera.up[0]=dir[1]*rx[2]-dir[2]*rx[1];
-  camera.up[1]=dir[2]*rx[0]-dir[0]*rx[2];
-  camera.up[2]=dir[0]*rx[1]-dir[1]*rx[0];
+  /* up = right × dir (the old dir × right order produced a downward up vector:
+     billboard particles and the first-person arm were flipped vertically). */
+  camera.up[0]=rx[1]*dir[2]-rx[2]*dir[1];
+  camera.up[1]=rx[2]*dir[0]-rx[0]*dir[2];
+  camera.up[2]=rx[0]*dir[1]-rx[1]*dir[0];
   const u2=Math.hypot(camera.up[0],camera.up[1],camera.up[2])||1;
   camera.up[0]/=u2; camera.up[1]/=u2; camera.up[2]/=u2;
   const far=Math.max(300, R.maxDist*3);
@@ -916,6 +937,7 @@ function loop(now){
   streamUpdate(dt);
   G.swing=p.swing;
   G.bob=p.bob;
+  G.heldItem=p.selected();   /* the renderer draws this in the first-person hand */
   p.heldLight=Math.max(p.headInWater?0.4:1, G.world.getBlk(Math.floor(p.x),Math.floor(p.y+1),Math.floor(p.z))/15);
   updateCamera(dt);
   updateTarget();
@@ -929,6 +951,7 @@ function loop(now){
   SC.AU.updateAmbient(wind, G.world.weather.raining?1:0);
   if(now-G.lastSave>45000){ G.lastSave=now; saveGame(); }
   if(R.mobile && G.frame%600===0) saveGame();
+  if((G.frame&15)===0) R.syncSize();
   if(now-(G.lastAdapt||0)>4000){
     G.lastAdapt=now;
     const wantScale=(SC.settings.scale||100)/100;

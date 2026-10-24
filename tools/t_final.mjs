@@ -7,6 +7,11 @@ await c.send('Page.enable'); await c.send('Runtime.enable'); await c.send('Log.e
 let pass=0,fail=0;
 const chk=(n,g,w)=>{const ok=JSON.stringify(g)===JSON.stringify(w);console.log((ok?'  PASS ':'  FAIL ')+n+' = '+JSON.stringify(g)+(ok?'':' want '+JSON.stringify(w)));ok?pass++:fail++;};
 await c.send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:2,mobile:false});
+/* a previous suite may have persisted settings (e.g. vmouse=0); the "defaults"
+   assertions below only mean anything on a clean profile, so clear and reload */
+await c.go("http://127.0.0.1:8099/index.html");
+await c.waitFor('!!window.SC',120000);
+await c.eval('localStorage.removeItem("sc_settings")');
 await c.go("http://127.0.0.1:8099/index.html");
 await c.waitFor('!!(window.SC&&SC.R&&SC.R.ready&&!document.getElementById("screen-menu").classList.contains("hidden"))',120000);
 console.log('— 纹理 / 材质 —');

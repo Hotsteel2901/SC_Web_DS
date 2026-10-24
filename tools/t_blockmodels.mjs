@@ -31,7 +31,7 @@ console.log(await c.eval(`(()=>{const g=SC.G,w=g.world,p=g.player,B=SC.B;
 await sleep(3500);
 await c.eval('SC.R.scaleMul=1;SC.R.applySettings();SC.R.resize();');
 await sleep(1500);
-await c.shot(process.argv[2]||'tools/out/models.png');
+await c.shot(process.argv[2]||'out/models.png');
 console.log('shot');
 console.log('errs', errs.length?errs:'none');
 c.close();

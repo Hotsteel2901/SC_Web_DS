@@ -52,6 +52,19 @@ chk('音乐在播放', await c.eval('SC.AU.musicPlaying'), true);
 chk('氛围层已建立', await c.eval('!!(SC.AU.windGain && SC.AU.rainGain && SC.AU.revIn && SC.AU.delayIn)'), true);
 chk('材质表覆盖多种方块', await c.eval(`(()=>{const A=SC.AU,B=SC.B;const s=new Set();
   for(const d of B.defs) if(d.id) s.add(A.materialOf(d)); return [...s].sort().join(',');})()`), 'dirt,glass,grass,leaf,ore,sand,snow,stone,water,wood');
+chk('水面环境层已建立', await c.eval('!!SC.AU.waterGain'), true);
+chk('音乐低通（水下/洞穴）已建立', await c.eval('!!SC.AU.musicFilter && !!SC.AU.limiter'), true);
+chk('情绪跟随天气', await c.eval(`(()=>{const A=SC.AU,G=SC.G,w=G.world.weather;
+  const oldR=w.raining,oldS=w.snowing; w.raining=true;w.snowing=false; const r=A.moodFromWorld();
+  w.raining=false;w.snowing=true; const s=A.moodFromWorld();
+  w.raining=oldR;w.snowing=oldS; return r+','+s;})()`), 'rain,snow');
+chk('情绪跟随昼夜', await c.eval(`(()=>{const A=SC.AU,G=SC.G; const d=G.day; G.day=0.05;
+  const n=A.moodFromWorld(); G.day=d; return n;})()`), 'night');
+chk('音效不再为每次触发分配噪声缓冲', await c.eval(`(()=>{const A=SC.AU,ctx=A.ctx;
+  const orig=ctx.createBuffer; let n=0; ctx.createBuffer=function(){n++;return orig.apply(ctx,arguments);};
+  const d=SC.B.defs.find(x=>x.en==='granite');
+  for(let i=0;i<24;i++){ A.breakBlock(d); A.step(d); A.dig(d); }
+  ctx.createBuffer=orig; return n;})()`), 0);
 await c.eval('SC.AU.setMusic(false)');
 chk('可停止音乐', await c.eval('SC.AU.musicPlaying'), false);
 // 用分析器量实际输出电平（能发现“整条总线没接上/爆音”）

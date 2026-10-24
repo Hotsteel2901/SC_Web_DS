@@ -647,11 +647,13 @@ function buildPlayerParts(p){
     color:SHIRT, anim:'body'});
   /* arms: sleeve + forearm + hand */
   for(const sx of [-1,1]){
-    parts.push({kind:'parm', seg:'upper', c:[sx*0.31,1.25,0], s:[0.15,0.30,0.18], tile:T.cloth, map:all0,
+    /* arms sit outside the torso silhouette: at 0.31 they were swallowed by the
+       wider clothing layers and the rig read as a single loaf */
+    parts.push({kind:'parm', seg:'upper', c:[sx*0.375,1.25,0], s:[0.17,0.30,0.19], tile:T.cloth, map:all0,
       color:SHIRT, lp:[0.5,1,0.5], arm:[sx], anim:'parm'});
-    parts.push({kind:'parm', seg:'lower', c:[sx*0.31,0.98,0], s:[0.14,0.26,0.17], tile:T.skin, map:all0,
+    parts.push({kind:'parm', seg:'lower', c:[sx*0.375,0.98,0], s:[0.155,0.26,0.18], tile:T.skin, map:all0,
       color:SKINT, lp:[0.5,1,0.5], arm:[sx], anim:'parm'});
-    parts.push({kind:'phand', c:[sx*0.31,0.82,0], s:[0.15,0.10,0.18], tile:T.skin, map:[1,1,1,1,1,1],
+    parts.push({kind:'phand', c:[sx*0.375,0.82,0], s:[0.16,0.10,0.19], tile:T.skin, map:[1,1,1,1,1,1],
       color:SKINT, arm:[sx], anim:'parm'});
   }
   /* neck + head (hair top/side, face front) */
@@ -664,7 +666,7 @@ function buildPlayerParts(p){
   if(coat) parts.push({kind:'pcoat', c:[0,1.05,0], s:[0.575,0.70,0.34], tile:T.fur, map:all0,
     color:clothTint(coat,[0.5,0.4,0.3]), anim:'body'});
   if(coat) for(const sx of [-1,1])
-    parts.push({kind:'psleeve', seg:'upper', c:[sx*0.315,1.25,0], s:[0.185,0.34,0.215], tile:T.fur, map:all0,
+    parts.push({kind:'psleeve', seg:'upper', c:[sx*0.38,1.25,0], s:[0.205,0.34,0.225], tile:T.fur, map:all0,
       color:clothTint(coat,[0.5,0.4,0.3]), lp:[0.5,1,0.5], arm:[sx], anim:'parm'});
   if(legs) for(const sx of [-1,1]){
     parts.push({kind:'plegwear', seg:'upper', c:[sx*0.12,0.63,0], s:[0.245,0.40,0.245], tile:T.cloth, map:all0,
@@ -753,7 +755,9 @@ SC.R.drawPlayer=function(g, cam){
   SC.R.gl.uniform1i(SC.R.uni(prog,'u_atlas'),0);
   SC.R.gl.bindVertexArray(SC.R.cube.vao);
   const model=_playerM;
-  M4.fromRotationTranslation(model, p.x, p.y, p.z, 0, p.yaw, 0, 1);
+  /* the rig's face is +Z while yaw 0 looks toward -Z: without the extra half
+     turn the third-person camera stared at the player's face */
+  M4.fromRotationTranslation(model, p.x, p.y, p.z, 0, p.yaw+Math.PI, 0, 1);
   const pose={armor:p.armor, swing:p.swing, bob:p.bob, walkPhase:p.bob, moveAmp:Math.min(1,Math.hypot(p.vx,p.vz)/4)};
   SC.R.drawPlayerModel(prog, model, pose, light, cam.vp);
 };

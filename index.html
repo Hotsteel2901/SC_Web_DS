@@ -475,6 +475,92 @@ input[type=range]{accent-color:#fff}
   #stick,#lookpad{width:118px;height:118px}
   #vitals{bottom:calc(126px + var(--safe))}
 }
+
+/* ===== SC2-inspired chrome (final overrides) ===== */
+.screen{isolation:isolate}
+#screen-menu::before{
+  content:"";position:absolute;inset:-24px;z-index:-1;
+  background:url(media/cover.jpg) center/cover no-repeat;
+  filter:blur(14px) brightness(.38) saturate(.75);
+}
+#screen-menu{background:radial-gradient(120% 120% at 50% 0%,rgba(24,32,44,.55),rgba(4,6,9,.92))}
+.panel{
+  background:linear-gradient(180deg,rgba(46,53,62,.96),rgba(24,28,34,.97) 55%,rgba(18,21,26,.98));
+  border:1px solid rgba(150,164,180,.26);
+  border-radius:12px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -2px 0 rgba(0,0,0,.45),0 26px 70px rgba(0,0,0,.65);
+}
+.panel h1{font-size:34px;letter-spacing:8px;text-shadow:0 2px 0 rgba(0,0,0,.55),0 0 26px rgba(240,179,76,.22)}
+.panel h2{letter-spacing:.06em}
+.btn{
+  border-radius:9px;
+  border:1px solid rgba(150,164,180,.34);
+  border-bottom-color:rgba(0,0,0,.65);
+  background:linear-gradient(180deg,#4b5766,#343d49 52%,#262d36);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 2px 0 rgba(0,0,0,.35);
+  text-shadow:0 1px 0 rgba(0,0,0,.5);
+  transition:filter .12s,transform .06s;
+}
+.btn:hover{filter:brightness(1.08)}
+.btn:active{transform:translateY(1px);box-shadow:inset 0 2px 5px rgba(0,0,0,.35)}
+.btn.primary{
+  background:linear-gradient(180deg,#f0c877,#d99a35 55%,#b87a1e);
+  border-color:#f6dca2;border-bottom-color:#7c4f10;color:#221603;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 2px 0 rgba(0,0,0,.4);
+}
+.btn.primary:hover{filter:brightness(1.05)}
+.btn.sm{border-radius:8px}
+.seg .btn.on{background:linear-gradient(180deg,#8a6a2e,#6b4f1e);border-color:#f0b34c;color:#fff6e2}
+input[type=text],.frow input[type=text]{border-radius:8px;background:linear-gradient(180deg,rgba(6,8,11,.75),rgba(18,22,28,.75));
+  border:1px solid rgba(140,154,170,.28);border-bottom-color:rgba(0,0,0,.6)}
+#worldList .world{border-radius:8px;background:linear-gradient(180deg,rgba(52,60,70,.70),rgba(28,33,40,.70));
+  border:1px solid rgba(140,154,170,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.10)}
+
+/* hotbar: stone slots with a raised bevel, SC2-ish selected ring */
+#hotbar{background:none;border:0;padding:0;gap:4px}
+.slot{
+  border-radius:7px;
+  background:linear-gradient(180deg,#4a535f,#2b323b 55%,#20262d);
+  border:1px solid rgba(150,164,180,.34);
+  border-bottom-color:rgba(0,0,0,.7);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 2px 3px rgba(0,0,0,.45);
+}
+.slot.sel{
+  border-color:#ffd98a;
+  box-shadow:0 0 0 2px rgba(255,200,110,.35),inset 0 1px 0 rgba(255,255,255,.3),0 0 16px rgba(255,190,90,.35);
+  background:linear-gradient(180deg,#5b6572,#343d48 55%,#252c35);
+  transform:translateY(-2px);
+}
+.slot .dur{height:3px;border-radius:2px}
+.slot .ic{filter:drop-shadow(0 1px 1px rgba(0,0,0,.55))}
+#itemname{border-radius:8px;letter-spacing:.06em}
+
+/* vitals: readable small panel above the hotbar */
+#vitals{
+  left:calc(10px + env(safe-area-inset-left,0px));
+  bottom:calc(162px + var(--safe));
+  gap:4px;padding:7px 9px;border-radius:9px;
+  background:linear-gradient(180deg,rgba(10,13,17,.55),rgba(10,13,17,.30));
+  border:1px solid rgba(255,255,255,.10);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08);
+}
+#vitals .vname{width:38px;font-size:9px;letter-spacing:.12em;color:rgba(236,242,250,.72)}
+.sbar{gap:2px;padding:2px;border-radius:4px;border-color:rgba(0,0,0,.65);
+  background:linear-gradient(180deg,rgba(0,0,0,.55),rgba(0,0,0,.35))}
+.sbar i{width:9px;height:10px;border-radius:1px}
+.sbar i.f{box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+
+/* corner buttons: soft translucent tile */
+.tbtn{
+  border-radius:10px;
+  background:linear-gradient(180deg,rgba(40,48,58,.62),rgba(14,18,23,.62));
+  border:1px solid rgba(160,176,194,.25);
+  border-bottom-color:rgba(0,0,0,.6);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 6px rgba(0,0,0,.35);
+  backdrop-filter:blur(3px);
+}
+.tbtn:active,.tbtn.active{background:linear-gradient(180deg,rgba(240,196,110,.55),rgba(160,112,40,.55));border-color:#ffd98a}
+#crosshair:before,#crosshair:after{background:rgba(255,255,255,.9)}
 </style>
 </head>
 <body>
@@ -608,30 +694,30 @@ input[type=range]{accent-color:#fff}
 
 <div id="screen-pause" class="screen hidden">
   <div class="panel">
-    <h2 id="pauseTitle">Game Statistics</h2>
+    <h2 id="pauseTitle">游戏统计</h2>
     <div id="pauseInfo" class="statlist"></div>
     <div style="display:flex;gap:8px;margin-top:14px">
-      <button class="btn primary" id="btnResume" style="flex:2">Resume</button>
-      <button class="btn" id="btnQuit" style="flex:1">Quit</button>
+      <button class="btn primary" id="btnResume" style="flex:2">继续游戏</button>
+      <button class="btn" id="btnQuit" style="flex:1">保存并退出</button>
       <button class="btn" id="btnPauseMore" style="flex:0 0 54px">…</button>
     </div>
     <div id="pauseMore" class="hidden" style="margin-top:10px">
       <div class="divider"></div>
-      <button class="btn" id="btnInvPause">Person · Inventory</button>
-      <button class="btn" id="btnRecipPause">Recipaedia</button>
-      <button class="btn" id="btnSettingsPause">Settings</button>
-      <button class="btn" id="btnHelpPause">Help</button>
+      <button class="btn" id="btnInvPause">人物 · 背包</button>
+      <button class="btn" id="btnRecipPause">配方百科</button>
+      <button class="btn" id="btnSettingsPause">设置</button>
+      <button class="btn" id="btnHelpPause">帮助</button>
     </div>
   </div>
 </div>
 
 <div id="screen-stats" class="screen hidden">
   <div class="panel wide">
-    <h2 id="statTitle">Vital Statistics</h2>
+    <h2 id="statTitle">生命体征</h2>
     <div id="statGrid" class="statgrid"></div>
     <div style="display:flex;gap:8px;margin-top:14px">
       <button class="btn primary" id="btnStatsClose" style="flex:2">Return</button>
-      <button class="btn danger" id="btnGiveUp" style="flex:1">Respawn</button>
+      <button class="btn danger" id="btnGiveUp" style="flex:1">重生</button>
     </div>
   </div>
 </div>
@@ -678,7 +764,7 @@ input[type=range]{accent-color:#fff}
 
 <div id="screen-body" class="screen hidden">
   <div class="panel wide">
-    <div class="sc2-cols"><span>Body / Food</span><span>Inventory</span></div>
+    <div class="sc2-cols"><span>人物 / 食物</span><span>背包</span></div>
     <div id="bodyTop">
       <div id="bodyLeft">
         <div id="bodySideBtns">
@@ -721,7 +807,7 @@ input[type=range]{accent-color:#fff}
       </div>
     </div>
     <div class="divider"></div>
-    <button class="btn primary" id="btnBodyClose">Return</button>
+    <button class="btn primary" id="btnBodyClose">返回</button>
   </div>
 </div>
 
@@ -756,7 +842,7 @@ input[type=range]{accent-color:#fff}
 
 <div id="screen-recip" class="screen hidden">
   <div class="panel" style="width:min(96vw,780px)">
-    <h2>配方百科 · Recipaedia</h2>
+    <h2>配方百科</h2>
     <div class="tabs" id="recipTabs"></div>
     <div class="frow"><input type="text" id="recipSearch" placeholder="搜索物品/方块…"></div>
     <div id="recipes"></div>
@@ -789,7 +875,7 @@ input[type=range]{accent-color:#fff}
 
 <div id="screen-help" class="screen hidden">
   <div class="panel">
-    <h2>Help · 操作说明</h2>
+    <h2>操作说明</h2>
     <div style="font-size:13px;line-height:1.9;color:#cfd8e0">
       <b style="color:#fff">PC：</b>WASD 移动 · 空格跳跃 · Shift 潜行 · Ctrl 冲刺 · 左键破坏 · 右键放置/使用 · 滚轮或 1-9/0 选择 · E 手工合成 · B 人物/食物 · C 切换第一/第三人称 · V 开关创造飞行 · Q 丢弃 · ESC 暂停<br>
       <b style="color:#fff">手机：</b>左下 MOVE 摇杆移动 · 右侧 LOOK 拖动视角 · 轻点放置/交互 · 长按破坏 · 左上 ◀人物/合成/配方 · 右上「…」展开视角、截图等按钮<br>
@@ -803,7 +889,7 @@ input[type=range]{accent-color:#fff}
       <b style="color:#fff">体温：</b>雪原、夜晚、水中有失温风险，皮革/毛皮衣物与火源保暖；穿戴越多层越保暖（保暖值以 CLO 显示）。<br>
       <b style="color:#fff">睡觉：</b>在柔软方块上、头顶 9 格有遮蔽时，点 Body/Food 窗口里的 Zzz 按钮睡到天亮。
     </div>
-    <button class="btn primary" id="btnHelpClose">Return</button>
+    <button class="btn primary" id="btnHelpClose">返回</button>
   </div>
 </div>
 

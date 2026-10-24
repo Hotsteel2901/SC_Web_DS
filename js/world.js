@@ -691,7 +691,7 @@ class World {
               const nb=self.getBlock(wx+F.n[0],y+F.n[1],wz+F.n[2]);
               if(nb===id) continue;
               if(nb!==0 && B.defs[nb].opaque) continue;
-              emitFace(water, lx,ly,lz, wx,y,wz, f, min, max, B.faceTile(def,f), 8|(f===2?8:0));
+              emitFace(water, lx,ly,lz, wx,y,wz, f, min, max, B.faceTile(def,f), 8);
             }
             continue;
           }

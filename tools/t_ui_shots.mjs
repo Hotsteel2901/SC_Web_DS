@@ -1,0 +1,25 @@
+import { connect, sleep } from './cdp.mjs';
+const c=await connect(9222);
+const errs=[];
+c.on(m=>{ if(m.method==='Runtime.exceptionThrown') errs.push('EXC '+(m.params.exceptionDetails.exception?.description||'').split('\n')[0]); });
+await c.send('Page.enable'); await c.send('Runtime.enable');
+await c.send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+await c.go('http://127.0.0.1:8099/index.html');
+await c.waitFor('!!(window.SC&&SC.R&&SC.R.ready&&!document.getElementById("screen-menu").classList.contains("hidden"))',120000);
+await c.eval('(()=>{ for(let i=localStorage.length-1;i>=0;i--){ const k=localStorage.key(i); if(k&&k.indexOf("sc_save_")===0) localStorage.removeItem(k); } })()');
+/* reload so the world list is rebuilt from the now-clean storage */
+await c.go('http://127.0.0.1:8099/index.html');
+await c.waitFor('!!(window.SC&&SC.R&&SC.R.ready&&!document.getElementById("screen-menu").classList.contains("hidden"))',120000);
+await c.eval('(()=>{const s=document.getElementById("wSeed"); if(s) s.value="sunny-hills"; document.getElementById("newWorld").classList.remove("hidden");})()');
+await sleep(500);
+await c.shot('out/ui2_menu.png');
+await c.eval('document.getElementById("btnPlay").click()');
+await c.waitFor('window.SC&&SC.G&&SC.G.started',180000);
+await sleep(2500);
+await c.shot('out/ui2_hud.png');
+await c.eval('SC.UI.openInventory(true)'); await sleep(700);
+await c.shot('out/ui2_inv.png');
+await c.eval('SC.UI.openBody()'); await sleep(700);
+await c.shot('out/ui2_body.png');
+console.log('errs', errs.slice(0,4));
+c.close(); process.exit(0);
