@@ -196,6 +196,9 @@ buffer（测试断言触发 72 次音效后 `createBuffer` 调用为 0）。
 单次破坏石头峰值 0.075；「雷声 + 连续破坏 + 熊吼 + 音乐」压力场景峰值 0.257，
 总线压缩 + 限幅下不削顶。
 
+已发布：<https://gamesvibe.app/play/NwKUBhhow0LiYfhXMnqCw>（`vibehub update` 部署，发布目录只含
+`index.html` / `js/` / `media/cover.jpg` 与 6 张验收截图）。
+
 截图：`media/verify/r6_scene.png`（白天/第一人称/新 HUD）、`r6_water.png`（水面）、
 `r6_rain.png`（阴雨）、`r6_dusk.png`（黄昏）、`r6_night.png`（夜空）、
 `r6_menu.png` / `r6_inventory.png` / `r6_body.png`（界面）、`r6_third.png`（第三人称朝向与手臂）。
