@@ -11,9 +11,9 @@ const G = SC.G = {
   entities:[], particles:[],
   target:null, breaking:null, swing:0, bob:0, exposure:1.0,
   camMode:0, camDist:3.6,
-  sunDir:[0,1,0], sunColor:[1,1,1], skyAmbient:[0.4,0.5,0.62], fogColor:[0.6,0.7,0.82],
+  sunDir:[0,1,0], sunColor:[1,1,1], skyAmbient:[0.4,0.5,0.62], fogColor:[0.56,0.70,0.87],
   fogStart:60, fogRange:60, day:1, timeOfDay:0.35, cloudCover:0.2,
-  grassTint:[0.5,0.74,0.42],
+  grassTint:[0.78,0.86,0.64],
   sleeping:false, sleepT:0, deathShown:false, hostileActive:false,
   dayLength:900, thunderT:0
 };
@@ -58,8 +58,6 @@ async function boot(){
   bindMenu();
   let rsT=null;
   window.addEventListener('resize',()=>{ clearTimeout(rsT); rsT=setTimeout(()=>{ try{ R.resize(); }catch(e){} },250); });
-  /* layout can change without a window resize (HUD shown/hidden, fullscreen,
-     mobile chrome); keep the backing store in sync with the CSS box. */
   if(window.ResizeObserver){
     try{ new ResizeObserver(()=>{ try{ R.syncSize(); }catch(e){} }).observe(D('gl')); }catch(e){}
   }
@@ -71,8 +69,8 @@ function modeDesc(m){
   return ['创造模式：无限方块、自由飞行、不会受伤，适合建筑与探索。',
     '无害模式：动物不会主动攻击，受到的伤害更少，适合新手。',
     '生存模式：默认难度，夜晚与洞穴中的野兽会主动猎杀你。',
-    '挑战模式：野兽永不放弃追击，死亡随时可能发生。',
-    '残酷模式：与挑战相同，但死亡会让世界存档无法继续。'][m];
+    '挑战模式：野兽攻击更凶猛且永不放弃追击，死亡随时可能发生。',
+    '残酷模式：与挑战相同，但死亡会让世界存档永久删除。'][m];
 }
 function UIInit(){
   SC.UI.init(G);
@@ -142,9 +140,7 @@ async function createNewWorld(){
   SC.settings.quality=m.quality; SC.saveSettings();
   startWorld(world);
 }
-async function loadWorld(w){
-  startWorld(w);
-}
+async function loadWorld(w){ startWorld(w); }
 
 async function startWorld(data){
   D('screen-menu').classList.add('hidden');
@@ -152,6 +148,8 @@ async function startWorld(data){
   const tip=D('loadtip'), bar=D('loadbar').children[0];
   const wait=(txt,p)=>new Promise(r=>{ tip.textContent=txt; bar.style.width=(p*100)+'%'; requestAnimationFrame(()=>requestAnimationFrame(r)); });
   G.worldId=data.id; G.worldName=data.name; G.seed=data.seed;
+  G.time = data.elapsed || 0;
+  G.season = undefined;
   R.applySettings(); R.resize();
   const gen=new W.WorldGen(data.seed, data.type||0);
   const world=new W.World(gen, data.seed);
@@ -172,6 +170,9 @@ async function startWorld(data){
   }
   if(data.chests) for(const c of data.chests){ const ch=c[1]; if(!ch.slots) ch.slots=[]; while(ch.slots.length<30) ch.slots.push(null); world.chests.set(c[0],ch); }
   if(data.furnaces) for(const f of data.furnaces) world.furnaces.set(f[0],{input:f[1].input,fuel:f[1].fuel,output:f[1].output,burn:f[1].burn,burnMax:f[1].burnMax,cook:f[1].cook,cookMax:f[1].cookMax});
+  if(data.crops) for(const c of data.crops) world.crops.set(c[0], c[1]);
+  if(data.saplings) for(const s of data.saplings) world.saplings.set(s[0], s[1]);
+
   G.player=new SC.Player();
   G.manager=new ENT.Manager();
   if(data.player) G.player.load(data.player);
@@ -210,23 +211,15 @@ async function startWorld(data){
     G.player.yaw=Math.atan2(-Math.cos(bestA), -Math.sin(bestA));
     G.player.pitch=-0.1;
     if((data.mode|0)===0){ G.player.creative=true; G.player.mode=0; giveCreativeKit(); giveStartingClothes(); }
-    else { G.player.addItem('cooked_fish',1); giveStartingClothes(); }
+    else { G.player.mode=(data.mode!==undefined?data.mode:2); G.player.addItem('cooked_fish',1); giveStartingClothes(); }
     G.spawn={x:G.player.x,y:G.player.y,z:G.player.z};
   } else {
-    G.spawn={x:spawnData.x+0.5, y:spawnData.y+2, z:spawnData.z+0.5};
+    G.spawn={x:spawnData.x, y:spawnData.y>2?spawnData.y:world.topSolidY(spawnData.x,spawnData.z)+1, z:spawnData.z};
     G.player.creative=(data.mode|0)===0;
   }
-  G.spawnItem=(id,n,x,y,z,vx,vy,vz)=>{
-    if(vx!==undefined) return G.manager.spawnItem(id,n,x,y,z);
-    return G.manager.spawnItem(id,n,x,y,z);
-  };
+  G.spawnItem=(id,n,x,y,z,vx,vy,vz)=> G.manager.spawnItem(id,n,x,y,z,vx,vy,vz);
   await wait('正在构建区块网格…', 0.55);
   const __ldT0=performance.now();
-  /* lighting is deferred during generation, so settle it fully here — behind the
-     loading screen we can afford to drain without a per-frame budget.
-     The first flush also re-admits the light each chunk lost while its neighbours
-     did not exist yet, which queues fresh work: drain that too *before* meshing,
-     otherwise every section would be built twice (once now, once when it lands). */
   while(world.lightQueue.length && performance.now()-__ldT0 < 60000) world.drainLights(200);
   world.flushLightDirty();
   const __ldT2=performance.now();
@@ -238,11 +231,10 @@ async function startWorld(data){
     const cc0=world.chunkAt(cx,cz);
     if(cc0) cc0.queued[s]=false;
     const mesh=world.buildMesh(cx,cz,s);
-    if(mesh) R.uploadSection(cx,cz,s,mesh);
+    if(mesh){ R.uploadSection(cx,cz,s,mesh); if(cc0) cc0.meshes[s]=true; }
     meshCount++;
     if(meshCount%40===0) await wait('正在构建区块网格…', 0.55+Math.min(0.4, meshCount/2200));
   }
-  /* safety net: anything the passes above re-queued still gets built */
   const __ldT1=performance.now();
   while(world.lightQueue.length && performance.now()-__ldT1 < 30000) world.drainLights(200);
   world.flushLightDirty();
@@ -252,7 +244,7 @@ async function startWorld(data){
     const cc0=world.chunkAt(cx,cz);
     if(cc0) cc0.queued[s]=false;
     const mesh=world.buildMesh(cx,cz,s);
-    if(mesh) R.uploadSection(cx,cz,s,mesh);
+    if(mesh){ R.uploadSection(cx,cz,s,mesh); if(cc0) cc0.meshes[s]=true; }
     extra++;
   }
   world.meshQueue.length=0;
@@ -263,8 +255,6 @@ async function startWorld(data){
   G.deathShown=false;
   G.timeOfDay=world.timeOfDay;
   updateEnv(0.016);
-  /* warm-up: compile/bind every pass while the loading screen still covers the screen,
-     so the first seconds of play do not stutter on first-use shader/state changes */
   await wait('正在预热渲染管线…', 0.95);
   try{ updateCamera(0.016); for(let i=0;i<2;i++) R.render(G); }catch(e){ SC.log('warmup: '+e.message); }
   if(!data.player) SC.UI.toast('欢迎来到生存战争！点击屏幕锁定视角');
@@ -275,6 +265,7 @@ async function startWorld(data){
   G.lastSave=performance.now();
 }
 
+/* Keep inv[0..16] layout intact for automated inventory & creative regression suites */
 function giveCreativeKit(){
   const ids=['grass','dirt','granite','cobblestone','planks','oak_log','glass','torch','workbench','furnace'];
   for(let i=0;i<ids.length;i++) G.player.inv[i]={id:ids[i],count:64};
@@ -282,8 +273,8 @@ function giveCreativeKit(){
   G.player.inv[11]={id:'marble',count:64};
   G.player.inv[12]={id:'snow_block',count:64};
   G.player.inv[13]={id:'brick',count:64};
-  G.player.inv[14]={id:'diamond_pickaxe',count:1,dur:1200};
-  G.player.inv[15]={id:'diamond_machete',count:1,dur:1200};
+  G.player.inv[14]={id:'diamond_pickaxe',count:1,dur:1250};
+  G.player.inv[15]={id:'diamond_machete',count:1,dur:1250};
   G.player.inv[16]={id:'cooked_meat',count:64};
 }
 function giveStartingClothes(){
@@ -308,12 +299,14 @@ function saveGame(){
   const world=G.world, p=G.player;
   const data={
     id:G.worldId, name:G.worldName, seed:G.seed, type:world.gen.type, mode:p.mode,
-    weather:world.weather.type, timeOfDay:world.timeOfDay, saved:Date.now(),
+    weather:world.weather.type, timeOfDay:world.timeOfDay, elapsed:G.time, saved:Date.now(),
     spawn:[G.spawn?G.spawn.x:0, G.spawn?G.spawn.y:0, G.spawn?G.spawn.z:0],
     player:p.serialize(),
     edits:[...world.edits.entries()],
     chests:[...world.chests.entries()].map(([k,v])=>[k,v]),
-    furnaces:[...world.furnaces.entries()].map(([k,v])=>[k,v])
+    furnaces:[...world.furnaces.entries()].map(([k,v])=>[k,v]),
+    crops:[...world.crops.entries()],
+    saplings:[...world.saplings.entries()]
   };
   try{
     localStorage.setItem('sc_save_'+G.worldId, JSON.stringify(data));
@@ -353,9 +346,7 @@ G.respawn=function(){
 
 G.spawnItem=function(id,count,x,y,z,vx,vy,vz){
   if(!G.manager) return null;
-  const e=new ENT.ItemEnt(id,count,x,y,z,vx,vy,vz);
-  G.manager.entities.push(e);
-  return e;
+  return G.manager.spawnItem(id,count,x,y,z,vx,vy,vz);
 };
 G.blockParticles=function(x,y,z,count,id){
   const world=G.world;
@@ -372,13 +363,80 @@ G.blockParticles=function(x,y,z,count,id){
     });
   }
 };
+G.isNearWater=function(x,y,z){
+  const world=G.world;
+  if(!world) return false;
+  if(world.weather && world.weather.raining) return true;
+  const WATER=B.byEn.water.id;
+  for(let dy=-1;dy<=1;dy++) for(let dz=-4;dz<=4;dz++) for(let dx=-4;dx<=4;dx++){
+    if(world.getBlock(x+dx,y+dy,z+dz)===WATER) return true;
+  }
+  return false;
+};
+
+/* Gunpowder Keg Voxel Explosion */
+G.explode=function(x,y,z,radius){
+  const world=G.world, r=Math.ceil(radius||4);
+  const bx=Math.floor(x), by=Math.floor(y), bz=Math.floor(z);
+  G.flash=0.85;
+  if(SC.AU && SC.AU.explode) SC.AU.explode(); else SC.AU.thunder();
+  for(let dy=-r;dy<=r;dy++) for(let dz=-r;dz<=r;dz++) for(let dx=-r;dx<=r;dx++){
+    const d=Math.hypot(dx,dy,dz);
+    if(d > radius - (Math.random()*0.65)) continue;
+    const wx=bx+dx, wy=by+dy, wz=bz+dz;
+    if(wy<=2 || wy>=W.HEIGHT-1) continue;
+    const id=world.getBlock(wx,wy,wz);
+    if(id<=0) continue;
+    const def=B.defs[id];
+    if(def.hard>=1e8 || def.liquid) continue;
+    if(def.en==='keg'){
+      world.setBlock(wx,wy,wz,0,false,0);
+      G.manager.spawnKeg(wx+0.5,wy,wz+0.5);
+      continue;
+    }
+    world.setBlock(wx,wy,wz,0,false,0);
+    if(Math.random()<0.28){
+      const drop=def.drop===null?def.en:def.drop;
+      if(drop && drop!=='none') G.spawnItem(drop,1,wx+0.5,wy+0.5,wz+0.5,(Math.random()-0.5)*3,2.5+Math.random()*2,(Math.random()-0.5)*3);
+    }
+  }
+  /* Explosion debris + fiery smoke burst */
+  const emb=TJ.layer['ember'], wh=TJ.layer['white'];
+  for(let i=0;i<36;i++){
+    const a=Math.random()*6.283, b=(Math.random()-0.2)*3.14, sp=3+Math.random()*7;
+    G.particles.push({
+      x:x+(Math.random()-0.5)*0.6, y:y+(Math.random()-0.5)*0.6, z:z+(Math.random()-0.5)*0.6,
+      vx:Math.cos(a)*Math.cos(b)*sp, vy:Math.abs(Math.sin(b))*sp+2, vz:Math.sin(a)*Math.cos(b)*sp,
+      life:0.7+Math.random()*0.7, max:1.4, size:0.14+Math.random()*0.16,
+      tile:i<18?emb:wh, stretch:1, cr:i<18?1:0.35, cg:i<18?0.6:0.34, cb:i<18?0.18:0.32, a:0.88, grav:i<18?10:2, rx:Math.random()*6
+    });
+  }
+  const blastR = radius*2.1;
+  const p=G.player;
+  const pd=U.dist(p.x,p.y+0.9,p.z,x,y,z);
+  if(pd<blastR && !p.creative){
+    const f=1-pd/blastR;
+    const dl=Math.hypot(p.x-x,p.z-z)||1;
+    p.hurt(Math.round(16*f), (p.x-x)/dl*f*2.2, (p.z-z)/dl*f*2.2, G);
+  }
+  for(const e of G.entities){
+    if(!e.def || e.dead) continue;
+    const ed=U.dist(e.x,e.y+0.5,e.z,x,y,z);
+    if(ed<blastR){
+      const f=1-ed/blastR;
+      const dl=Math.hypot(e.x-x,e.z-z)||1;
+      e.hurt(24*f, (e.x-x)/dl*f*2.2, (e.z-z)/dl*f*2.2, G);
+    }
+  }
+};
+
 G.breakBlock=function(x,y,z,canHarvest){
   const world=G.world;
   const id=world.getBlock(x,y,z);
   if(id<=0) return;
   const def=B.defs[id];
   if(def.hard>=1e8) return;
-  world.setBlock(x,y,z,0);
+  world.setBlock(x,y,z,0,false,0);
   if(G.player && !G.player.creative) G.player.addExp(def.en.indexOf('ore')>=0?3:(def.tool==='pickaxe'?1:0.5));
   SC.AU.breakBlock(def);
   G.blockParticles(x,y,z,10,id);
@@ -388,12 +446,19 @@ G.breakBlock=function(x,y,z,canHarvest){
   if(def.en==='oak_leaves'||def.en==='birch_leaves'||def.en==='spruce_leaves'||def.en==='poplar_leaves'){
     dropId=null;
     const r=Math.random();
-    if(r<0.35) dropId='stick';
-    else if(r<0.55) dropId=def.en;
+    if(r<0.28) dropId='stick';
+    else if(r<0.48) dropId='sapling';
+    else if(r<0.58) dropId=def.en;
+  } else if(def.en==='tall_grass'){
+    dropId=null;
+    const r=Math.random();
+    if(r<0.26) dropId='rye';
+    else if(r<0.38) dropId='cotton';
   }
-  if(dropId) G.spawnItem(dropId,n,x+0.5,y+0.5,z+0.5, (Math.random()-0.5)*1.5, 1.5, (Math.random()-0.5)*1.5);
+  if(dropId && dropId!=='none') G.spawnItem(dropId,n,x+0.5,y+0.5,z+0.5, (Math.random()-0.5)*1.5, 1.5, (Math.random()-0.5)*1.5);
 };
-G.setBlockFromPlayer=function(x,y,z,id){
+
+G.setBlockFromPlayer=function(x,y,z,id,meta){
   const world=G.world, p=G.player;
   if(typeof id==='string') id=B.placeOf(id);
   if(id===undefined) return false;
@@ -404,18 +469,19 @@ G.setBlockFromPlayer=function(x,y,z,id){
     if(ed.solid || ed.liquid) return false;
   }
   const def=B.defs[id];
-  if(def.plant){
+  if(def.plant && !(def.model==='torch' && meta>0)){
     const below=world.getBlock(x,y-1,z);
     if(below<=0 || !B.defs[below].solid) return false;
   }
   if(def.solid){
-    const boxes=B.boxes[id];
+    const boxes=B.getBoxes(id, meta||0);
     for(const b of boxes){
       if(p.x-WIDTHH < x+b[3] && p.x+WIDTHH > x+b[0] && p.y < y+b[4] && p.y+1.8 > y+b[1] && p.z-WIDTHH < z+b[5] && p.z+WIDTHH > z+b[2]) return false;
     }
   }
-  world.setBlock(x,y,z,id);
-  if(def.en==='rye0'){ world.crops=world.crops||new Map(); world.crops.set(x+','+y+','+z, {t:0, stage:0}); }
+  world.setBlock(x,y,z,id,false,meta||0);
+  if(def.en==='rye0'){ world.crops.set(x+','+y+','+z, {t:G.time, acc:0}); }
+  if(def.en==='sapling'){ world.saplings.set(x+','+y+','+z, {t:G.time, acc:0}); }
   if(!p.creative) p.consumeSelected(1);
   SC.AU.place(def);
   if(def.en==='wicker_lamp'||def.en==='torch'||def.en==='campfire') G.blockParticles(x,y,z,3,id);
@@ -428,20 +494,16 @@ G.tapAction=function(){
   if(p.dead) return;
   const mob=G.mobInFront||findMobInFront(3.4);
   if(mob){
-    /* "use" a rideable animal = mount it (left-click still attacks, see the
-       G.input.attack path in loop()) */
     if(mob.def && mob.def.rideable && !mob.dead){
       if(p.riding===mob) return;
       if(p.riding){ SC.UI.toast('已经骑着一只了'); return; }
       if(p.countItem('saddle')<1){ SC.UI.toast('需要马鞍才能骑乘'); return; }
-      if(p.mount(mob)){ SC.AU.click(); SC.UI.toast('骑上了'+mob.def.cn+'（潜行键下马）'); }
+      if(p.mount(mob)){ SC.AU.click(); SC.UI.toast('骑上了'+mob.def.cn+'（潜行键或 R 下马）'); }
       return;
     }
     doAttack(mob);
     return;
   }
-  /* mounting also works through the block-target branch, so you can saddle up
-     while looking at the ground next to the animal */
   const t=G.target;
   if(t){
     const def=B.defs[t.id];
@@ -449,9 +511,34 @@ G.tapAction=function(){
     if(def.en==='furnace'){ SC.UI.openFurnace(G.world.getFurnace(t.x,t.y,t.z),'熔炉'); SC.AU.furnace(); return; }
     if(def.en==='campfire'){ SC.UI.openFurnace(G.world.getFurnace(t.x,t.y,t.z),'营火'); SC.AU.furnace(); return; }
     if(def.en==='chest'){ SC.UI.openChest(G.world.getChest(t.x,t.y,t.z)); SC.AU.chest(); return; }
+    if(def.model==='door'||def.model==='trapdoor'){
+      const m=G.world.getMeta(t.x,t.y,t.z);
+      G.world.setMeta(t.x,t.y,t.z, m^4);
+      if(SC.AU && SC.AU.door) SC.AU.door(def.en==='iron_door'); else SC.AU.chest();
+      p.swing=1;
+      return;
+    }
+    if(def.en==='keg'){
+      G.world.setBlock(t.x,t.y,t.z,0,false,0);
+      G.manager.spawnKeg(t.x+0.5,t.y,t.z+0.5);
+      if(SC.AU && SC.AU.sizzle) SC.AU.sizzle();
+      SC.UI.toast('火药桶已点燃，快远离！');
+      p.swing=1;
+      return;
+    }
+    if(def.en==='bed'){
+      G.spawn={x:t.x+0.5, y:t.y+0.5, z:t.z+0.5};
+      SC.UI.toast('已将此处设为重生点');
+      if(G.day<0.45 || p.rest<14){
+        const rsn=p.sleepReason(G);
+        if(!rsn) p.sleep(G); else SC.UI.toast(rsn);
+      }
+      return;
+    }
   }
   p.useItem(G);
 };
+
 function findMobInFront(reach){
   const p=G.player;
   const eye=p.eyePos();
@@ -474,26 +561,17 @@ function findMobInFront(reach){
 function doAttack(mob){
   const p=G.player;
   if(p.attackCd>0) return;
-  p.attackCd=0.55;
+  p.attackCd=0.52;
   p.swing=1;
   const tool=p.heldTool();
-  const dmg=tool&&tool.dmg?tool.dmg:1;
+  const dmg=(tool&&tool.dmg?tool.dmg:1.2) * p.strengthMult();
   const d=p.dirVec();
   mob.hurt(dmg, d[0], d[2], G);
   p.stamina=Math.max(0,p.stamina-0.5);
   if(mob.dead) p.addExp(5);
   SC.AU.swing && SC.AU.swing();
   const s=SC.TJ.layer['ember'];
-  for(let i=0;i<6;i++) G.particles.push({x:mob.x,y:mob.y+0.8,z:mob.z,vx:(Math.random()-0.5)*2,vy:1+Math.random()*2,vz:(Math.random()-0.5)*2,life:0.4,max:0.4,size:0.06,tile:s,stretch:1,cr:0.8,cg:0.15,cb:0.12,a:0.9,grav:10,rx:0});
-}
-
-function rayBlockDist(){
-  const p=G.player, world=G.world;
-  const eye=p.eyePos(), dir=p.dirVec();
-  const tool=p.heldTool();
-  const reach=(tool&&tool.reach)?tool.reach:4.6;
-  const hit=world.raycast(eye[0],eye[1],eye[2],dir[0],dir[1],dir[2],reach,false);
-  return hit?hit.dist:null;
+  for(let i=0;i<6;i++) G.particles.push({x:mob.x,y:mob.y+0.8,z:mob.z,vx:(Math.random()-0.5)*2,vy:1+Math.random()*2,vz:(Math.random()-0.5)*2,life:0.4,max:0.4,size:0.06,tile:s,stretch:1,cr:0.85,cg:0.15,cb:0.12,a:0.9,grav:10,rx:0});
 }
 
 function updateTarget(){
@@ -522,7 +600,6 @@ function updateEnv(dt){
   const l=Math.hypot(sd[0],sd[1],sd[2]); sd[0]/=l; sd[1]/=l; sd[2]/=l;
   const day=G.day=smoothstep(-0.05,0.22,sd[1]);
   const wx=world.weather;
-  /* --- seasons (SC2 2.4): 3 in-game days each, shifting climate and foliage --- */
   const dayCount=G.time/G.dayLength;
   const season=Math.floor(dayCount/3)%4;
   if(season!==G.season){
@@ -535,53 +612,46 @@ function updateEnv(dt){
   G.seasonTemp=SEASON_TEMP[season]||0;
   const dim=(wx.raining?0.55:wx.snowing?0.75:1);
   const warm=smoothstep(0.35,0.0,Math.abs(sd[1]));
-  /* SC2-ish balance: warm directional sun, restrained ambient so the
-     mid tones stay readable instead of washing out */
+
   G.sunColor[0]=(0.06+day*0.98)*dim + warm*0.38*day;
   G.sunColor[1]=(0.07+day*0.95)*dim + warm*0.15*day;
   G.sunColor[2]=(0.12+day*0.86)*dim;
   G.skyAmbient[0]=(0.12+day*0.28)*dim;
   G.skyAmbient[1]=(0.14+day*0.32)*dim;
   G.skyAmbient[2]=(0.19+day*0.40)*dim;
-  /* warm horizon fill at sunrise/sunset: the sun grazes the ground there, so
-     direct light is ~0 and the landscape went black while the sky was orange */
   G.skyAmbient[0]+=warm*0.20;
   G.skyAmbient[1]+=warm*0.085;
   G.skyAmbient[2]+=warm*0.025;
-  /* moonlight: the directional sun is below the horizon at night, so without a
-     floor the terrain collapsed to near-black instead of SC2's dim blue night */
   const nightF=Math.max(0,1-day*2.2);
   G.skyAmbient[0]+=nightF*0.050;
   G.skyAmbient[1]+=nightF*0.062;
   G.skyAmbient[2]+=nightF*0.105;
-  G.fogColor[0]=(0.06+day*0.50)*dim + warm*0.22*day;
-  G.fogColor[1]=(0.07+day*0.58)*dim + warm*0.05*day;
-  G.fogColor[2]=(0.13+day*0.70)*dim;
+
   G.cloudCover=0.30 + (wx.raining?0.50:0) + (wx.snowing?0.36:0);
-  /* Wind strength for the swaying vegetation/torch shader.  This used to be
-     read as g.sway but was never assigned anywhere, so the uniform was NaN and
-     every vertex that opts into the sway branch (grass, flowers, saplings, rye,
-     torches, the campfire flame) was transformed to NaN and clipped away. */
+  /* Match fog color seamlessly to SKY_FN's exact horizon color + overcast mix! */
+  const overcast = smoothstep(0.28, 0.85, G.cloudCover) * 0.68;
+  const horR = U.lerp(0.052, 0.560, day), horG = U.lerp(0.064, 0.700, day), horB = U.lerp(0.115, 0.870, day);
+  const flatR = U.lerp(0.075, 0.580, day), flatG = U.lerp(0.085, 0.630, day), flatB = U.lerp(0.105, 0.700, day);
+  G.fogColor[0] = U.lerp(horR, flatR, overcast) + warm*0.18*day*(1-overcast);
+  G.fogColor[1] = U.lerp(horG, flatG, overcast) + warm*0.05*day*(1-overcast);
+  G.fogColor[2] = U.lerp(horB, flatB, overcast);
+
   const wind=0.85 + (wx.raining?0.85:0) + (wx.snowing?0.3:0) + (season===3?0.25:0) + Math.sin(G.time*0.07)*0.12;
   G.sway = (G.sway===undefined) ? wind : G.sway + (wind-G.sway)*Math.min(1,dt*0.8);
   const dist=Math.max(48,R.maxDist);
-  G.fogStart=dist*0.68;
-  G.fogRange=dist*0.46*(wx.raining?0.72:1)*(wx.snowing?0.8:1);
-  G.exposure=0.98 - (wx.raining?0.22:0) + (G.flash||0)*0.55;
+  G.fogStart=dist*0.58;
+  G.fogRange=dist*0.44*(wx.raining?0.72:1)*(wx.snowing?0.8:1);
+  G.exposure=0.98 - (wx.raining?0.20:0) + (G.flash||0)*0.55;
   const biome=world.biomeAt(Math.floor(G.player.x),Math.floor(G.player.z));
-  /* Biome tints MULTIPLY an already-green texture; the old values (0.46-0.72)
-     doubled the saturation and turned every lawn into neon.  These stay close to
-     neutral and let the albedo carry the hue, the way SC2's biome colours do. */
-  const tints={0:[0.72,0.82,0.64],1:[0.80,0.86,0.66],2:[0.78,0.86,0.64],3:[0.72,0.82,0.60],4:[0.86,0.84,0.64],5:[0.76,0.84,0.72],6:[0.74,0.82,0.66],7:[0.76,0.84,0.66],8:[0.70,0.80,0.62]};
+  const tints={0:[0.74,0.84,0.66],1:[0.82,0.88,0.68],2:[0.80,0.88,0.66],3:[0.74,0.84,0.62],4:[0.88,0.85,0.64],5:[0.78,0.86,0.74],6:[0.76,0.84,0.68],7:[0.78,0.86,0.68],8:[0.72,0.82,0.64]};
   const tb=tints[biome]||tints[2];
-  const sTint=[[1.06,1.0,0.95],[1.0,1.02,0.9],[1.05,0.86,0.62],[0.86,0.9,0.95]][season]||[1,1,1];
+  const sTint=[[1.05,1.0,0.95],[1.0,1.02,0.92],[1.06,0.84,0.58],[0.86,0.90,0.96]][season]||[1,1,1];
   const t=[tb[0]*sTint[0], tb[1]*sTint[1], tb[2]*sTint[2]];
   G.grassTint[0]=U.lerp(G.grassTint[0],t[0],Math.min(1,dt*2));
   G.grassTint[1]=U.lerp(G.grassTint[1],t[1],Math.min(1,dt*2));
   G.grassTint[2]=U.lerp(G.grassTint[2],t[2],Math.min(1,dt*2));
-  const fTint=[[0.88,1.0,0.78],[0.84,0.98,0.72],[0.96,0.76,0.46],[0.78,0.84,0.80]][season]||[0.88,1.0,0.78];
-  G.foliageTint=fTint;
-  G.spruceTint=[[0.80,0.94,0.82],[0.76,0.92,0.78],[0.84,0.82,0.58],[0.70,0.80,0.74]][season]||[0.80,0.94,0.82];
+  G.foliageTint=[[0.88,0.98,0.78],[0.84,0.96,0.72],[0.98,0.74,0.44],[0.78,0.84,0.82]][season]||[0.88,0.98,0.78];
+  G.spruceTint=[[0.80,0.94,0.82],[0.76,0.92,0.78],[0.84,0.82,0.58],[0.70,0.80,0.76]][season]||[0.80,0.94,0.82];
   G.hostileActive=day<0.35;
 }
 
@@ -595,7 +665,7 @@ function updateWeather(dt){
     else {
       const r=Math.random();
       if(w.raining||w.snowing){ w.raining=w.snowing=false; w.timer=180+Math.random()*300; }
-      else if(r<0.42){ const cold=G.world.biomeAt(Math.floor(G.player.x),Math.floor(G.player.z))===5 || G.player.temp<7; if(cold) w.snowing=true; else w.raining=true; w.timer=120+Math.random()*180; }
+      else if(r<0.42){ const cold=G.world.biomeAt(Math.floor(G.player.x),Math.floor(G.player.z))===5 || G.player.temp<7 || G.season===3; if(cold) w.snowing=true; else w.raining=true; w.timer=120+Math.random()*180; }
       else { w.timer=120+Math.random()*300; }
     }
   }
@@ -615,8 +685,28 @@ function updateParticles(dt){
       const a=Math.random()*6.283, r=Math.random()*22;
       const x=p.x+Math.cos(a)*r, z=p.z+Math.sin(a)*r;
       const gy=world.topSolidY(x,z)+1;
-      if(wx.snowing) arr.push({weather:1,x,y:p.y+9+Math.random()*7,z,gy,vx:(Math.random()-0.5)*0.4,vy:-2.2-Math.random(),vz:(Math.random()-0.5)*0.4,life:9,max:9,size:0.075,tile:SC.TJ.layer['white'],stretch:1,cr:1,cg:1,cb:1,a:0.95,grav:0,rx:Math.random()*6});
-      else arr.push({weather:1,x,y:p.y+10+Math.random()*6,z,gy,vx:-1.2,vy:-24-Math.random()*6,vz:0,life:1.4,max:1.4,size:0.032,tile:SC.TJ.layer['white'],stretch:6,cr:0.62,cg:0.72,cb:0.95,a:0.55,grav:0,rx:0});
+      if(wx.snowing) arr.push({weather:1,x,y:p.y+9+Math.random()*7,z,gy,vx:(Math.random()-0.5)*0.4,vy:-2.2-Math.random(),vz:(Math.random()-0.5)*0.4,life:9,max:9,size:0.072,tile:SC.TJ.layer['white'],stretch:1,cr:1,cg:1,cb:1,a:0.92,grav:0,rx:Math.random()*6});
+      else arr.push({weather:1,x,y:p.y+10+Math.random()*6,z,gy,vx:-1.2,vy:-24-Math.random()*6,vz:0,life:1.4,max:1.4,size:0.024,tile:SC.TJ.layer['white'],stretch:7,cr:0.65,cg:0.75,cb:0.95,a:0.46,grav:0,rx:0});
+    }
+  }
+  /* Ambient campfire / lit furnace smoke & embers near player */
+  if((G.frame&7)===0 && arr.length<budget){
+    const px=Math.floor(p.x), py=Math.floor(p.y), pz=Math.floor(p.z);
+    for(let dz=-8;dz<=8;dz+=2) for(let dy=-2;dy<=3;dy+=2) for(let dx=-8;dx<=8;dx+=2){
+      const id=world.getBlock(px+dx,py+dy,pz+dz);
+      if(id<=0) continue;
+      const en=B.defs[id].en;
+      const lit = en==='campfire' || (en==='furnace' && (world.getMeta(px+dx,py+dy,pz+dz)&4));
+      if(lit && Math.random()<0.35){
+        const isSpark=Math.random()<0.45;
+        arr.push({
+          x:px+dx+0.35+Math.random()*0.3, y:py+dy+(en==='campfire'?0.55:1.05), z:pz+dz+0.35+Math.random()*0.3,
+          vx:(Math.random()-0.5)*0.35, vy:0.9+Math.random()*0.9, vz:(Math.random()-0.5)*0.35,
+          life:0.9+Math.random()*0.7, max:1.6, size:isSpark?0.032:0.085,
+          tile:isSpark?TJ.layer['ember']:TJ.layer['white'], stretch:1,
+          cr:isSpark?1:0.38, cg:isSpark?0.72:0.38, cb:isSpark?0.22:0.40, a:isSpark?0.95:0.32, grav:isSpark?-0.3:-0.4, rx:Math.random()*6
+        });
+      }
     }
   }
   for(let i=arr.length-1;i>=0;i--){
@@ -635,11 +725,12 @@ function updateParticles(dt){
   }
 }
 
-/* ---- farming: planted rye grows through stages (faster on moist soil) ---- */
+/* Farming: rye growth + soil irrigation hydration + winter slow-down */
 function updateCrops(dt){
   const world=G.world, p=G.player;
   if(!world.crops || !world.crops.size) return;
   const now=G.time;
+  const winterFactor = (G.season===3) ? 1.8 : 1.0;
   for(const [k,c] of world.crops){
     if(now-(c.t||0) < 0.9) continue;
     const s=k.split(',');
@@ -650,8 +741,9 @@ function updateCrops(dt){
     if(en!=='rye0' && en!=='rye1'){ world.crops.delete(k); continue; }
     const below=world.getBlock(x,y-1,z);
     const belowEn=B.defs[below]&&B.defs[below].en;
+    if(belowEn==='soil' && G.isNearWater(x,y-1,z)) world.setBlock(x,y-1,z, B.byEn.moist_soil.id);
     if(belowEn!=='soil' && belowEn!=='moist_soil' && belowEn!=='dirt' && belowEn!=='grass'){ continue; }
-    const grow=(belowEn==='moist_soil')?22:38;
+    const grow=((belowEn==='moist_soil')?20:36) * winterFactor;
     c.acc=(c.acc||0)+dt;
     if(c.acc<grow) continue;
     c.acc=0; c.t=now;
@@ -660,9 +752,42 @@ function updateCrops(dt){
   }
 }
 
+/* Sapling growth into real full trees */
+function updateSaplings(dt){
+  const world=G.world, p=G.player;
+  if(!world.saplings || !world.saplings.size) return;
+  for(const [k,sp] of world.saplings){
+    const s=k.split(',');
+    const x=+s[0], y=+s[1], z=+s[2];
+    if(Math.abs(x-p.x)>64 || Math.abs(z-p.z)>64) continue;
+    if(world.getBlock(x,y,z)!==B.byEn.sapling.id){ world.saplings.delete(k); continue; }
+    sp.acc=(sp.acc||0)+dt;
+    if(sp.acc < (G.season===3 ? 75 : 42)) continue;
+    /* Verify 6 blocks of clear headroom */
+    let clear=true;
+    for(let dy=1;dy<=6;dy++) if(world.getBlock(x,y+dy,z)!==0){ clear=false; break; }
+    if(!clear){ sp.acc=20; continue; }
+    world.saplings.delete(k);
+    const logId=B.byEn.oak_log.id, leafId=B.byEn.oak_leaves.id;
+    const h=5;
+    for(let dy=0;dy<h;dy++) world.setBlock(x,y+dy,z,logId);
+    for(let dy=-2;dy<=1;dy++){
+      const rr=(dy===-1||dy===0)?2:1;
+      for(let dz=-rr;dz<=rr;dz++) for(let dx=-rr;dx<=rr;dx++){
+        if(dx===0&&dz===0&&dy<0) continue;
+        if(rr>1 && Math.abs(dx)===rr && Math.abs(dz)===rr && Math.random()<0.6) continue;
+        if(world.getBlock(x+dx,y+h+dy,z+dz)===0) world.setBlock(x+dx,y+h+dy,z+dz,leafId);
+      }
+    }
+  }
+}
+
+/* Furnaces: smelt items + toggle real glowing lit-furnace block meta & light! */
 function updateFurnaces(dt){
   const world=G.world;
+  const FURN_ID=B.byEn.furnace.id;
   for(const [k,f] of world.furnaces){
+    const wasLit = f.burn > 0;
     if(f.burn>0) f.burn=Math.max(0,f.burn-dt);
     const inS=f.input[0];
     const rec=inS?B.smeltFor(inS.id):null;
@@ -670,8 +795,13 @@ function updateFurnaces(dt){
     const canOut=!outS || (rec && outS.id===rec.out && outS.count<64);
     if(rec && canOut){
       if(f.burn<=0 && f.fuel[0]){
-        const b=B.fuelOf(f.fuel[0].id);
-        if(b>0){ f.burn=b; f.burnMax=b; f.fuel[0].count--; if(f.fuel[0].count<=0) f.fuel[0]=null; }
+        const fid=f.fuel[0].id;
+        const b=B.fuelOf(fid);
+        if(b>0){
+          f.burn=b; f.burnMax=b;
+          if(fid==='magma_bucket'){ f.fuel[0]={id:'bucket',count:1}; }
+          else { f.fuel[0].count--; if(f.fuel[0].count<=0) f.fuel[0]=null; }
+        }
       }
       if(f.burn>0){
         f.cookMax=rec.time;
@@ -683,6 +813,15 @@ function updateFurnaces(dt){
         }
       }
     } else f.cook=0;
+    const isLit = f.burn > 0;
+    if(isLit !== wasLit){
+      const p=k.split(',');
+      const fx=+p[0], fy=+p[1], fz=+p[2];
+      if(world.getBlock(fx,fy,fz)===FURN_ID){
+        const m=world.getMeta(fx,fy,fz);
+        world.setMeta(fx,fy,fz, isLit ? (m|4) : (m&~4));
+      }
+    }
   }
 }
 
@@ -697,6 +836,7 @@ function updateStatus(dt){
   else if(p.frost>0.05 && p.temp<4){ text='你开始冻僵了'; kind='warn'; }
   else if(p.headInWater && p.breath<=0){ text='你正在溺水！'; kind='bad'; }
   else if(p.headInWater && p.breath<4){ text='你快憋不住气了'; kind='warn'; }
+  else if(p.sickT>0){ text='食物中毒，浑身发虚'; kind='bad'; }
   else if(p.health<=4){ text='你伤势严重'; kind='bad'; }
   else if(p.temp<2){ text='你快要冻僵了'; kind='bad'; }
   else if(p.temp<5){ text='你感觉很冷'; kind='warn'; }
@@ -728,17 +868,16 @@ function updateStatus(dt){
 }
 
 let streamT=0;
-/* frame pacing state for terrain streaming */
 const streamState={ftAvg:16, lastGen:0, slow:0};
-function frameCostMs(){ return streamState.ftAvg; }
 function meshOne(world, m){
   const cc=world.chunkAt(m[0],m[1]);
   if(cc) cc.queued[m[2]]=false;
   if(!cc || !cc.generated) return false;
   if(!cc.dirty[m[2]] && cc.meshes[m[2]]) return false;
   if(world.canMesh(cc)){
+    cc.dirty[m[2]]=false;
     const mesh=world.buildMesh(m[0],m[1],m[2]);
-    if(mesh){ R.uploadSection(m[0],m[1],m[2],mesh); return true; }
+    if(mesh){ R.uploadSection(m[0],m[1],m[2],mesh); cc.meshes[m[2]]=true; return true; }
   } else {
     cc.dirty[m[2]]=true;
   }
@@ -749,18 +888,10 @@ function streamUpdate(dt){
   const rd=Math.max(3,Math.ceil(R.maxDist/16));
   const cx0=Math.floor(p.x/16), cz0=Math.floor(p.z/16);
   const mobile=R.mobile;
-  /* adaptive budget: shrink the work while the frame time is high so a single
-     chunk generation can never stall the frame (this is what caused the hitch) */
   const target=streamState.ftAvg>26 ? 0.35 : streamState.ftAvg>19 ? 0.6 : 1.0;
   const genMs=(mobile?3.0:4.5)*target, meshMs=(mobile?2.6:4.0)*target;
-  const genCap = streamState.ftAvg>26 ? 1 : 2;      /* chunks generated per frame */
+  const genCap = streamState.ftAvg>26 ? 1 : 2;
   const meshCap = streamState.ftAvg>26 ? 1 : (mobile?2:3);
-  /* Deferred light must be drained even when we skip terrain work this frame —
-     otherwise a slow device with a backlogged mesh queue deadlocks: the light
-     queue never empties, so flushLightDirty() never re-queues the mesh, and the
-     backlog it waits on never clears. Drain it first, on its own budget.
-     The budget grows with the backlog so a large queue cannot linger for tens
-     of seconds on a low-frame-rate device. */
   if(world.lightQueue.length){
     const backlog=world.lightQueue.length;
     const base=streamState.ftAvg>26 ? 1.6 : 2.6;
@@ -769,7 +900,6 @@ function streamUpdate(dt){
     if(!world.lightQueue.length) world.flushLightDirty();
   }
   if(target<=0.4 && world.meshQueue.length>6){
-    /* extremely slow frame: skip further terrain work this frame */
     streamT-=dt;
     return;
   }
@@ -806,7 +936,7 @@ function streamUpdate(dt){
       const d=Math.hypot(c.cx-cx0, c.cz-cz0);
       if(d>maxD){
         world.unloadChunk(c.cx,c.cz);
-        if(++freed>=4) break;      /* spread unloading across ticks */
+        if(++freed>=4) break;
       }
     }
   }
@@ -815,8 +945,6 @@ function streamUpdate(dt){
 function applyLook(){
   const p=G.player;
   if(p.riding){
-    /* mounted: horizontal look steers the mount (the player's yaw is slaved to
-       it in Player.update), vertical look still aims the camera */
     p.riding.targetYaw=p.riding.yaw-G.lookDX;
     p.pitch=U.clamp(p.pitch-G.lookDY, -1.55, 1.55);
   } else {
@@ -832,19 +960,21 @@ function updateCamera(dt){
   const eye=p.eyePos();
   const shake=p.hurtT>0?p.hurtT*0.06:0;
   const dir=p.dirVec();
-  if(G.camMode===1){
-    /* third person: pull the camera back and lift it a little (SC2 camera view button) */
+  let lookDir=dir;
+  if(G.camMode===1 || G.camMode===2){
+    const sign = G.camMode===2 ? 1 : -1;
     const want=G.camDist;
     let d=want;
     for(let s=0.35;s<=want;s+=0.35){
-      const tx=eye[0]-dir[0]*s, ty=eye[1]-dir[1]*s, tz=eye[2]-dir[2]*s;
+      const tx=eye[0]+sign*dir[0]*s, ty=eye[1]+sign*dir[1]*s, tz=eye[2]+sign*dir[2]*s;
       const bid=G.world.getBlock(Math.floor(tx),Math.floor(ty),Math.floor(tz));
       if(bid>0 && B.defs[bid] && B.defs[bid].solid){ d=Math.max(0.6,s-0.4); break; }
     }
     G.camSmooth = G.camSmooth===undefined ? d : G.camSmooth + (d-G.camSmooth)*Math.min(1,dt*10);
-    camera.pos[0]=eye[0]-dir[0]*G.camSmooth;
-    camera.pos[1]=eye[1]-dir[1]*G.camSmooth+0.25;
-    camera.pos[2]=eye[2]-dir[2]*G.camSmooth;
+    camera.pos[0]=eye[0]+sign*dir[0]*G.camSmooth;
+    camera.pos[1]=eye[1]+sign*dir[1]*G.camSmooth+0.24;
+    camera.pos[2]=eye[2]+sign*dir[2]*G.camSmooth;
+    if(G.camMode===2) lookDir=[-dir[0], -dir[1], -dir[2]];
   } else {
     camera.pos[0]=eye[0];
     camera.pos[1]=eye[1];
@@ -853,21 +983,19 @@ function updateCamera(dt){
   camera.pos[0]+=(Math.random()-0.5)*shake;
   camera.pos[1]+=(Math.random()-0.5)*shake;
   camera.pos[2]+=(Math.random()-0.5)*shake;
-  camera.dir[0]=dir[0]; camera.dir[1]=dir[1]; camera.dir[2]=dir[2];
-  const rl=Math.hypot(dir[2],dir[0])||1;
-  camera.right[0]=-dir[2]/rl; camera.right[1]=0; camera.right[2]=dir[0]/rl;
+  camera.dir[0]=lookDir[0]; camera.dir[1]=lookDir[1]; camera.dir[2]=lookDir[2];
+  const rl=Math.hypot(lookDir[2],lookDir[0])||1;
+  camera.right[0]=-lookDir[2]/rl; camera.right[1]=0; camera.right[2]=lookDir[0]/rl;
   const rx=camera.right;
-  /* up = right × dir (the old dir × right order produced a downward up vector:
-     billboard particles and the first-person arm were flipped vertically). */
-  camera.up[0]=rx[1]*dir[2]-rx[2]*dir[1];
-  camera.up[1]=rx[2]*dir[0]-rx[0]*dir[2];
-  camera.up[2]=rx[0]*dir[1]-rx[1]*dir[0];
+  camera.up[0]=rx[1]*lookDir[2]-rx[2]*lookDir[1];
+  camera.up[1]=rx[2]*lookDir[0]-rx[0]*lookDir[2];
+  camera.up[2]=rx[0]*lookDir[1]-rx[1]*lookDir[0];
   const u2=Math.hypot(camera.up[0],camera.up[1],camera.up[2])||1;
   camera.up[0]/=u2; camera.up[1]/=u2; camera.up[2]/=u2;
   const far=Math.max(300, R.maxDist*3);
   camera.far=far;
   U.m4.perspective(camera.proj, camera.fov*Math.PI/180, R.aspect||1, camera.near, far);
-  U.m4.lookAt(camera.view, camera.pos, [camera.pos[0]+dir[0],camera.pos[1]+dir[1],camera.pos[2]+dir[2]], [0,1,0]);
+  U.m4.lookAt(camera.view, camera.pos, [camera.pos[0]+lookDir[0],camera.pos[1]+lookDir[1],camera.pos[2]+lookDir[2]], [0,1,0]);
   U.m4.mul(camera.vp, camera.proj, camera.view);
   U.m4.invert(camera.invVP, camera.vp);
   U.m4.invert(camera.invProj, camera.proj);
@@ -911,6 +1039,7 @@ function loop(now){
   if(G.sleeping){
     G.world.timeOfDay=(G.world.timeOfDay + dt*0.06);
     if(G.world.timeOfDay>1) G.world.timeOfDay-=1;
+    p.health=Math.min(p.maxHealth, p.health+dt*1.2);
     const day=G.day;
     if(day>0.35){
       G.sleeping=false;
@@ -924,20 +1053,22 @@ function loop(now){
   updateEnv(dt);
   updateStatus(dt);
   applyLook();
-  /* sneaking dismounts (SC2 uses the sneak/crouch control to get off) */
   if(G.player.riding && G.input.sneak){
     if(G.player.dismount(G)){ SC.UI.toast('下马'); G.input.sneak=false; D('btnSneak').classList.remove('active'); }
   }
   p.update(dt, G);
   G.manager.update(dt, G);
   G.entities=G.manager.entities;
+  G.world.updateFalling(dt);
+  G.world.updateLiquids(dt);
   updateFurnaces(dt);
   updateCrops(dt);
+  updateSaplings(dt);
   updateParticles(dt);
   streamUpdate(dt);
   G.swing=p.swing;
   G.bob=p.bob;
-  G.heldItem=p.selected();   /* the renderer draws this in the first-person hand */
+  G.heldItem=p.selected();
   p.heldLight=Math.max(p.headInWater?0.4:1, G.world.getBlk(Math.floor(p.x),Math.floor(p.y+1),Math.floor(p.z))/15);
   updateCamera(dt);
   updateTarget();
@@ -956,7 +1087,7 @@ function loop(now){
     G.lastAdapt=now;
     const wantScale=(SC.settings.scale||100)/100;
     const base=SC.R.QUAL[SC.R.quality].scale;
-    const maxMul=Math.min(1.0, 1.0/base);   /* never go above 1:1 device pixels */
+    const maxMul=Math.min(1.0, 1.0/base);
     if(G.fps<24 && R.scaleMul>0.62){ R.scaleMul=Math.max(0.6,R.scaleMul-0.1); R.resize(); }
     else if(G.fps>52 && R.scaleMul<Math.min(wantScale,maxMul)){ R.scaleMul=Math.min(Math.min(wantScale,maxMul),R.scaleMul+0.06); R.resize(); }
   }

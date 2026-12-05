@@ -106,17 +106,22 @@ class WorldGen {
 
   biomeTop(biome, h, y, x, z){
     if(biome === BIOME.DESERT) return 'sand';
-    if(biome === BIOME.BEACH) return 'sand';
+    if(biome === BIOME.BEACH){
+      /* Clay pockets along wet beaches & shorelines */
+      return (h <= W.SEA && U.hash2(x>>2, z>>2, this.seed+91) < 0.22) ? 'clay' : 'sand';
+    }
     if(biome === BIOME.SNOW && h > W.SEA+2) return 'snow_block';
     if(biome === BIOME.MOUNTAIN && h > 92) return 'snow_block';
     if(biome === BIOME.MOUNTAIN && h > 80) return 'granite';
-    if(biome === BIOME.OCEAN) return 'gravel';
+    if(biome === BIOME.OCEAN){
+      return (h >= W.SEA-5 && U.hash2(x>>2, z>>2, this.seed+93) < 0.24) ? 'clay' : 'gravel';
+    }
     if(biome === BIOME.SWAMP) return 'grass';
     return 'grass';
   }
 
-  generate(cx, cz, blocks){
-    const CH = W.CHUNK, H = W.HEIGHT;
+  generate(cx, cz, blocks, meta, world){
+    const CH = W.CHUNK;
     const x0 = cx*CH, z0 = cz*CH;
     const heights = new Uint8Array(256);
     const biomes = new Uint8Array(256);
@@ -131,7 +136,8 @@ class WorldGen {
         heights[lz*CH+lx] = h;
         biomes[lz*CH+lx] = biome;
         const top = this.biomeTop(biome, h, 0, x, z);
-        const soilBlock = (biome===BIOME.DESERT||biome===BIOME.BEACH) ? ID.sand : (biome===BIOME.MOUNTAIN && h>80 ? ID.gravel : (biome===BIOME.SNOW ? ID.dirt : ID.dirt));
+        const soilBlock = (biome===BIOME.DESERT||biome===BIOME.BEACH) ? ID.sand
+                        : (biome===BIOME.MOUNTAIN && h>80 ? ID.gravel : ID.dirt);
         for(let y=0; y<=h; y++){
           let id;
           if(y <= 2) id = (y===2 && U.hash3(x,y,z,this.seed) < 0.45) ? ID.granite : ID.bedrock;
@@ -140,12 +146,15 @@ class WorldGen {
             const gy=y*0.25;
             const r = this.tri(G_.rk, gx, gy, gz);
             const r2 = this.tri(G_.rk2, gx, gy, gz);
-            if(y < 18 && r > 0.42) id = ID.basalt;
-            else if(r2 > 0.52) id = ID.limestone;
-            else if(r2 < -0.55) id = ID.marble;
+            if(biome===BIOME.DESERT && y > h-12) id = ID.sandstone;
+            else if(y < 18 && r > 0.40) id = ID.basalt;
+            else if(r2 > 0.50) id = ID.limestone;
+            else if(r2 < -0.54) id = ID.marble;
             else if(r > 0.56 && y > 8) id = ID.gravel;
           }
-          else if(y < h) id = soilBlock;
+          else if(y < h){
+            id = (biome===BIOME.DESERT && y <= h-3) ? ID.sandstone : soilBlock;
+          }
           else id = ID[top];
           blocks[(y<<8)|(lz<<4)|lx] = id;
         }
@@ -174,13 +183,13 @@ class WorldGen {
         if(h < W.SEA){
           for(let y=h+1; y<=W.SEA; y++) if(!blocks[(y<<8)|(lz<<4)|lx]) blocks[(y<<8)|(lz<<4)|lx] = ID.water;
           if(c.ice) blocks[(W.SEA<<8)|(lz<<4)|lx] = ID.ice;
-          if(blocks[((h)<<8)|(lz<<4)|lx] === 0) blocks[((h)<<8)|(lz<<4)|lx] = ID.gravel;
+          if(blocks[(h<<8)|(lz<<4)|lx] === 0) blocks[(h<<8)|(lz<<4)|lx] = ID.gravel;
         }
         if(c.biome === BIOME.SNOW && h > W.SEA && !blocks[((h+1)<<8)|(lz<<4)|lx]) blocks[((h+1)<<8)|(lz<<4)|lx] = ID.snow;
       }
     }
     this.ores(cx, cz, blocks);
-    this.structures(cx, cz, blocks, heights, biomes);
+    this.structures(cx, cz, blocks, heights, biomes, meta, world);
     return {heights, biomes};
   }
 
@@ -199,11 +208,11 @@ class WorldGen {
     const CH=W.CHUNK;
     const rng = U.mulberry32((cx*73856093 ^ cz*19349663 ^ this.seed)>>>0);
     const veins = [
-      {id:ID.coal_ore, count:8, min:6, max:96, size:8},
-      {id:ID.copper_ore, count:6, min:5, max:70, size:6},
-      {id:ID.iron_ore, count:5, min:4, max:58, size:5},
-      {id:ID.sulfur_ore, count:3, min:4, max:44, size:4},
-      {id:ID.saltpeter_ore, count:3, min:4, max:40, size:4},
+      {id:ID.coal_ore, count:9, min:6, max:98, size:8},
+      {id:ID.copper_ore, count:7, min:5, max:74, size:6},
+      {id:ID.iron_ore, count:6, min:4, max:60, size:5},
+      {id:ID.sulfur_ore, count:3, min:4, max:46, size:4},
+      {id:ID.saltpeter_ore, count:3, min:4, max:44, size:4},
       {id:ID.germanium_ore, count:2, min:4, max:30, size:4},
       {id:ID.diamond_ore, count:2, min:3, max:18, size:3}
     ];
@@ -226,16 +235,16 @@ class WorldGen {
   treeAt(x,z,biome,h){
     if(h <= W.SEA+1) return null;
     if(biome===BIOME.DESERT){
-      if(x%4!==0||z%4!==0) return null;
+      if((((x%4)+4)%4)!==0||(((z%4)+4)%4)!==0) return null;
       return U.hash2(x,z,this.seed+77) < 0.10 ? {type:'cactus', h:2+((U.hash2(x,z,this.seed+78)*3)|0)} : null;
     }
-    if(biome===BIOME.OCEAN||biome===BIOME.BEACH||biome===BIOME.MOUNTAIN&&h>88) return null;
+    if(biome===BIOME.OCEAN||biome===BIOME.BEACH||(biome===BIOME.MOUNTAIN&&h>88)) return null;
     let dens = 0;
     if(biome===BIOME.FOREST) dens = 0.42;
-    else if(biome===BIOME.PLAINS) dens = 0.10;
+    else if(biome===BIOME.PLAINS) dens = 0.09;
     else if(biome===BIOME.TAIGA) dens = 0.40;
-    else if(biome===BIOME.SNOW) dens = 0.20;
-    else if(biome===BIOME.SWAMP) dens = 0.28;
+    else if(biome===BIOME.SNOW) dens = 0.18;
+    else if(biome===BIOME.SWAMP) dens = 0.26;
     else dens = 0.08;
     if((((x%5)+5)%5)!==0 || (((z%5)+5)%5)!==0) return null;
     const r = U.hash2(x,z,this.seed+31);
@@ -244,20 +253,23 @@ class WorldGen {
     if(biome===BIOME.TAIGA || biome===BIOME.SNOW) type='spruce';
     else {
       const r2 = U.hash2(x,z,this.seed+32);
-      type = r2<0.5?'oak': r2<0.75?'birch':'poplar';
+      type = r2<0.52?'oak': r2<0.78?'birch':'poplar';
     }
-    const th = type==='birch'?5+((U.hash2(x,z,this.seed+33)*3)|0): type==='spruce'?6+((U.hash2(x,z,this.seed+34)*5)|0): 4+((U.hash2(x,z,this.seed+35)*3)|0);
+    const th = type==='birch'?5+((U.hash2(x,z,this.seed+33)*3)|0)
+             : type==='spruce'?6+((U.hash2(x,z,this.seed+34)*6)|0)
+             : 4+((U.hash2(x,z,this.seed+35)*3)|0);
     return {type, h:th};
   }
 
-  structures(cx, cz, blocks, heights, biomes){
+  structures(cx, cz, blocks, heights, biomes, meta, world){
     const CH=W.CHUNK, x0=cx*CH, z0=cz*CH;
-    const set=(x,y,z,id,onlyAir)=>{
+    const set=(x,y,z,id,onlyAir,m)=>{
       if(x<x0||x>=x0+CH||z<z0||z>=z0+CH) return;
       if(y<0||y>=W.HEIGHT) return;
       const idx=(y<<8)|((z-z0)<<4)|(x-x0);
       if(onlyAir && blocks[idx]!==0) return;
       blocks[idx]=id;
+      if(meta && m!==undefined) meta[idx]=m;
     };
     const M = 4;
     for(let bz=z0-M; bz<z0+CH+M; bz++){
@@ -277,9 +289,8 @@ class WorldGen {
           for(let ly=baseY+2; ly<=topS; ly++){
             const t=(ly-baseY)/th;
             let r;
-            if(ly<=baseY+3) r = 0;
-            else if(t<0.35) r = 2;
-            else if(t<0.55) r = 1;
+            if(ly<=baseY+2) r = 1;
+            else if(t<0.42) r = 2;
             else if(t<0.78) r = 1;
             else r = 0;
             for(let dz=-r; dz<=r; dz++) for(let dx=-r; dx<=r; dx++){
@@ -298,19 +309,20 @@ class WorldGen {
           for(let dy=-2; dy<=1; dy++){
             const ly = topY+dy;
             let rr;
-            if(dy===-1) rr = narrow?1:2;
-            else if(dy===0) rr = narrow?1:2;
+            if(dy===-1 || dy===0) rr = narrow?1:2;
             else if(dy===1) rr = 1;
             else rr = narrow?0:1;
             for(let dz=-rr; dz<=rr; dz++) for(let dx=-rr; dx<=rr; dx++){
               if(dx===0&&dz===0&&ly<topY) continue;
-              if(rr>1 && Math.abs(dx)===rr && Math.abs(dz)===rr && U.hash3(bx+dx,ly,bz+dz,this.seed)<0.75) continue;
+              if(rr>1 && Math.abs(dx)===rr && Math.abs(dz)===rr && U.hash3(bx+dx,ly,bz+dz,this.seed)<0.68) continue;
               set(bx+dx,ly,bz+dz,leafId,true);
             }
           }
         }
       }
     }
+
+    /* Ground flora: tall grass, wildflowers, pumpkins, wild rye & wild cotton */
     for(let lz=0; lz<CH; lz++) for(let lx=0; lx<CH; lx++){
       const x=x0+lx, z=z0+lz;
       const h = heights[lz*CH+lx], biome = biomes[lz*CH+lx];
@@ -320,20 +332,73 @@ class WorldGen {
       if(below === ID.grass){
         const r = U.hash2(x,z,this.seed+55);
         if(biome===BIOME.FOREST || biome===BIOME.PLAINS || biome===BIOME.SWAMP){
-          /* Sparse clumps of grass and the occasional flower: a tuft on every
-             third block turned the plains into a wall of noodles. */
-          if(r < 0.170) blocks[topIdx] = ID.tall_grass;
-          else if(r < 0.192) blocks[topIdx] = ID.flower_white;
-          else if(r < 0.208) blocks[topIdx] = ID.flower_red;
-          else if(r < 0.226) blocks[topIdx] = ID.flower_yellow;
-          else if(r < 0.232) blocks[topIdx] = ID.pumpkin;
+          if(r < 0.155) blocks[topIdx] = ID.tall_grass;
+          else if(r < 0.174) blocks[topIdx] = ID.flower_white;
+          else if(r < 0.188) blocks[topIdx] = ID.flower_red;
+          else if(r < 0.204) blocks[topIdx] = ID.flower_yellow;
+          else if(r < 0.214 && ID.cotton_plant) blocks[topIdx] = ID.cotton_plant;
+          else if(r < 0.222) blocks[topIdx] = ID.rye;
+          else if(r < 0.227) blocks[topIdx] = ID.pumpkin;
         } else if(biome===BIOME.TAIGA || biome===BIOME.SNOW){
-          if(r < 0.075) blocks[topIdx] = ID.tall_grass;
+          if(r < 0.068) blocks[topIdx] = ID.tall_grass;
         }
       } else if(below === ID.sand && biome===BIOME.DESERT){
         const r = U.hash2(x,z,this.seed+56);
         if(r < 0.012) blocks[topIdx] = ID.cactus;
-        if(r > 0.9 && r < 0.915) blocks[topIdx] = ID.flower_yellow;
+        else if(r > 0.90 && r < 0.914) blocks[topIdx] = ID.flower_yellow;
+      }
+    }
+
+    /* Scattered SC2-style surface features per chunk: fallen logs, boulders & rare tombstones */
+    const crng = U.mulberry32((cx*92837111 ^ cz*689287499 ^ (this.seed+409))>>>0);
+    const fx = 3 + ((crng()*10)|0), fz = 3 + ((crng()*10)|0);
+    const fh = heights[fz*CH+fx], fb = biomes[fz*CH+fx];
+    if(fh > W.SEA+2 && fh < W.HEIGHT-12){
+      const roll = crng();
+      if(roll < 0.14 && (fb===BIOME.FOREST || fb===BIOME.TAIGA)){
+        /* Fallen mossy log */
+        const logId = fb===BIOME.TAIGA ? ID.spruce_log : ID.oak_log;
+        const horiz = crng()<0.5;
+        const len = 3 + ((crng()*3)|0);
+        for(let k=0;k<len;k++){
+          const lx = fx + (horiz?k:0), lz = fz + (horiz?0:k);
+          if(lx>=CH || lz>=CH) break;
+          const lh = heights[lz*CH+lx];
+          if(Math.abs(lh-fh)<=1 && blocks[(lh<<8)|(lz<<4)|lx]===ID.grass){
+            set(x0+lx, lh+1, z0+lz, logId, true);
+          }
+        }
+      } else if(roll < 0.24 && (fb===BIOME.PLAINS || fb===BIOME.MOUNTAIN || fb===BIOME.TAIGA)){
+        /* Surface granite boulder */
+        const bId = crng()<0.5 ? ID.granite : ID.cobblestone;
+        set(x0+fx, fh+1, z0+fz, bId, true);
+        if(fx+1<CH && Math.abs(heights[fz*CH+fx+1]-fh)<=1) set(x0+fx+1, heights[fz*CH+fx+1]+1, z0+fz, bId, true);
+        if(fz+1<CH && Math.abs(heights[(fz+1)*CH+fx]-fh)<=1) set(x0+fx, heights[(fz+1)*CH+fx]+1, z0+fz+1, bId, true);
+      } else if(roll < 0.285 && ID.tombstone && (fb===BIOME.PLAINS || fb===BIOME.FOREST || fb===BIOME.DESERT || fb===BIOME.SNOW)){
+        /* Iconic SC2 wilderness gravestone with a buried treasure chest 2 blocks beneath! */
+        const wx=x0+fx, wz=z0+fz;
+        if(blocks[((fh+1)<<8)|(fz<<4)|fx]===0 && fh>W.SEA+3){
+          set(wx, fh+1, wz, ID.tombstone, false, (crng()*4)|0);
+          set(wx, fh, wz, ID.cobblestone, false, 0);
+          set(wx, fh-1, wz, ID.dirt, false, 0);
+          set(wx, fh-2, wz, ID.chest, false, 0);
+          if(world && world.getChest){
+            const ch = world.getChest(wx, fh-2, wz);
+            const lootPool = [
+              ['coal', 4, 10], ['bread', 1, 3], ['arrow', 4, 12], ['torch', 3, 8],
+              ['copper_ingot', 1, 3], ['iron_ingot', 1, 2], ['leather', 2, 5],
+              ['compass', 1, 1], ['stone_spear', 1, 1], ['copper_pickaxe', 1, 1],
+              ['string', 2, 4], ['gunpowder', 2, 5], ['pumpkin_soup', 1, 2]
+            ];
+            const picks = 3 + ((crng()*3)|0);
+            for(let p=0;p<picks;p++){
+              const lp = lootPool[(crng()*lootPool.length)|0];
+              const cnt = lp[1] + ((crng()*(lp[2]-lp[1]+1))|0);
+              const md = B.maxDur(lp[0]);
+              ch.slots[p] = md ? {id:lp[0], count:1, dur:Math.ceil(md*(0.5+crng()*0.5))} : {id:lp[0], count:cnt};
+            }
+          }
+        }
       }
     }
   }
@@ -352,7 +417,7 @@ class WorldGen {
           if(cc.h <= W.SEA) flat-=3;
         }
         const spread=maxH-minH;
-        const score = -spread*3 - Math.abs(maxH-(W.SEA+9))*0.25 - r*0.02;
+        const score = -spread*3 - Math.abs(maxH-(W.SEA+9))*0.25 - r*0.02 + flat*0.2;
         if(score>bestScore){ bestScore=score; best={x:x+0.5, y:maxH+1, z:z+0.5}; }
       }
       if(best && r>28) break;

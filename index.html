@@ -263,12 +263,6 @@ input[type=text]{width:100%;padding:10px;border-radius:8px;border:1px solid var(
 .vbar{position:relative;height:14px;border:1px solid rgba(0,0,0,.7);border-radius:4px;background:rgba(0,0,0,.5);overflow:hidden;margin:2px 0 8px}
 .vbar i{position:absolute;left:0;top:0;bottom:0;transform-origin:left;width:100%}
 .vbar span{position:absolute;right:4px;top:-1px;font-size:10px;text-shadow:0 1px 2px #000}
-.vbar.hp i{background:linear-gradient(#ff7a6b,#c22)}
-.vbar.st i{background:linear-gradient(#9fe08a,#3f8f3a)}
-.vbar.fd i{background:linear-gradient(#f5c96b,#c8862a)}
-.vbar.wt i{background:linear-gradient(#7fc4ff,#2a6fa8)}
-.vbar.tp i{background:linear-gradient(#ffb36b,#c8562a)}
-.vbar.xp i{background:linear-gradient(#c9a3ff,#6a3fc0)}
 @media (max-width:700px){
   .slot{width:40px;height:40px} .slot .ic{width:30px;height:30px}
   #hotbar{gap:3px}
@@ -398,9 +392,9 @@ input[type=range]{accent-color:#fff}
 .sbar{display:flex;gap:1px;padding:1px;background:rgba(0,0,0,.45);border:1px solid var(--line2)}
 .sbar i{display:block;width:8px;height:9px;background:rgba(255,255,255,.07)}
 .sbar i.f{background:#fff}
-.sbar.hp i.f{background:#cf3b2f} .sbar.st i.f{background:#3fbf3f} .sbar.fd i.f{background:#b4762a}
-.sbar.rs i.f{background:#8f8fd0} .sbar.wt i.f{background:#4a86c8} .sbar.tp i.f{background:#3f8fe0}
-.sbar.xp i.f{background:#f0c063}
+.sbar.hp i.f{background:#cf3b2f} .sbar.st i.f{background:#3fbf3f} .sbar.fd i.f{background:#c2832e}
+.sbar.rs i.f{background:#8f96d8} .sbar.wt i.f{background:#4a94d8} .sbar.tp i.f{background:#e59448}
+.sbar.tp.cold i.f{background:#4ea4ee} .sbar.xp i.f{background:#f0c063}
 #debug{background:rgba(0,0,0,.5);border:1px solid var(--line2);border-radius:0;color:#e6e6e6;
   top:calc(226px + env(safe-area-inset-top,0px))}
 #statusMsg{border-radius:0;background:rgba(0,0,0,.62);border:1px solid var(--line2);letter-spacing:.08em}
@@ -430,13 +424,17 @@ input[type=range]{accent-color:#fff}
 .statline{display:flex;align-items:center;gap:8px;margin:5px 0}
 .statline .sl{flex:1;color:#7fe07f;font-size:11px;letter-spacing:.12em;text-transform:uppercase;text-align:right}
 .statline .sv{min-width:74px;text-align:right;color:#fff;font-size:13px;letter-spacing:.08em}
-.vbar{height:16px;border-radius:0;border:1px solid var(--line2);background:rgba(0,0,0,.5);display:flex;gap:1px;padding:1px}
+.vbar{height:16px;border-radius:3px;border:1px solid var(--line2);background:rgba(0,0,0,.55);display:flex;gap:1px;padding:1px}
 .vbar i{position:static;transform:none!important;width:auto;min-width:3px;flex:1;
-  background:rgba(255,255,255,.07);border-radius:0}
-.vbar.hp i.f,.vbar i.f.hp{background:#cf3b2f} .vbar.st i.f,.vbar i.f.st{background:#3fbf3f}
-.vbar.fd i.f,.vbar i.f.fd{background:#b4762a} .vbar.rs i.f,.vbar i.f.rs{background:#8f8fd0}
-.vbar.wt i.f,.vbar i.f.wt{background:#4a86c8} .vbar.tp i.f,.vbar i.f.tp{background:#3f8fe0}
-.vbar.xp i.f,.vbar i.f.xp{background:#f0c063}
+  background:rgba(255,255,255,.075);border-radius:1px}
+.vbar.hp i.f,.vbar i.f.hp{background:linear-gradient(180deg,#ef5b4e,#b82820);box-shadow:inset 0 1px 0 rgba(255,255,255,.32)}
+.vbar.st i.f,.vbar i.f.st{background:linear-gradient(180deg,#5fd45b,#2c9630);box-shadow:inset 0 1px 0 rgba(255,255,255,.32)}
+.vbar.fd i.f,.vbar i.f.fd{background:linear-gradient(180deg,#e6a746,#a5661a);box-shadow:inset 0 1px 0 rgba(255,255,255,.32)}
+.vbar.rs i.f,.vbar i.f.rs{background:linear-gradient(180deg,#9ea5ea,#5c65b8);box-shadow:inset 0 1px 0 rgba(255,255,255,.32)}
+.vbar.wt i.f,.vbar i.f.wt{background:linear-gradient(180deg,#6bb4ef,#2c72b4);box-shadow:inset 0 1px 0 rgba(255,255,255,.32)}
+.vbar.tp i.f,.vbar i.f.tp{background:linear-gradient(180deg,#f0a558,#bf5924);box-shadow:inset 0 1px 0 rgba(255,255,255,.32)}
+.vbar.tp.cold i.f{background:linear-gradient(180deg,#76c2ff,#2c76c8)}
+.vbar.xp i.f,.vbar i.f.xp{background:linear-gradient(180deg,#f6cf70,#c58b24);box-shadow:inset 0 1px 0 rgba(255,255,255,.32)}
 #bodyMid{display:flex;flex-direction:column;gap:2px}
 .vbar span{position:static;color:#fff;font-size:11px;align-self:center;padding:0 4px}
 
@@ -490,6 +488,11 @@ input[type=range]{accent-color:#fff}
   border-radius:12px;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -2px 0 rgba(0,0,0,.45),0 26px 70px rgba(0,0,0,.65);
 }
+.panel,.cgrid,#recipes,#dbglog{scrollbar-width:thin;scrollbar-color:rgba(165,182,202,.38) rgba(0,0,0,.22)}
+.panel::-webkit-scrollbar,.cgrid::-webkit-scrollbar,#recipes::-webkit-scrollbar,#dbglog::-webkit-scrollbar{width:7px;height:7px}
+.panel::-webkit-scrollbar-track,.cgrid::-webkit-scrollbar-track,#recipes::-webkit-scrollbar-track,#dbglog::-webkit-scrollbar-track{background:rgba(0,0,0,.22);border-radius:4px}
+.panel::-webkit-scrollbar-thumb,.cgrid::-webkit-scrollbar-thumb,#recipes::-webkit-scrollbar-thumb,#dbglog::-webkit-scrollbar-thumb{background:rgba(165,182,202,.34);border-radius:4px}
+.panel::-webkit-scrollbar-thumb:hover,.cgrid::-webkit-scrollbar-thumb:hover{background:rgba(210,224,240,.5)}
 .panel h1{font-size:34px;letter-spacing:8px;text-shadow:0 2px 0 rgba(0,0,0,.55),0 0 26px rgba(240,179,76,.22)}
 .panel h2{letter-spacing:.06em}
 .btn{
@@ -497,8 +500,9 @@ input[type=range]{accent-color:#fff}
   border:1px solid rgba(150,164,180,.34);
   border-bottom-color:rgba(0,0,0,.65);
   background:linear-gradient(180deg,#4b5766,#343d49 52%,#262d36);
+  color:#eef3f8;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 2px 0 rgba(0,0,0,.35);
-  text-shadow:0 1px 0 rgba(0,0,0,.5);
+  text-shadow:0 1px 1px rgba(0,0,0,.55);
   transition:filter .12s,transform .06s;
 }
 .btn:hover{filter:brightness(1.08)}
@@ -506,11 +510,20 @@ input[type=range]{accent-color:#fff}
 .btn.primary{
   background:linear-gradient(180deg,#f0c877,#d99a35 55%,#b87a1e);
   border-color:#f6dca2;border-bottom-color:#7c4f10;color:#221603;
+  text-shadow:0 1px 0 rgba(255,255,255,.32);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 2px 0 rgba(0,0,0,.4);
 }
 .btn.primary:hover{filter:brightness(1.05)}
+.btn.danger{
+  background:linear-gradient(180deg,#bc4d4d,#8e2d2d 55%,#6b1e1e);
+  border-color:#e59494;border-bottom-color:#441212;color:#fff4f4;
+}
 .btn.sm{border-radius:8px}
-.seg .btn.on{background:linear-gradient(180deg,#8a6a2e,#6b4f1e);border-color:#f0b34c;color:#fff6e2}
+.seg .btn{
+  background:linear-gradient(180deg,#3d4652,#293039 55%,#20262e);
+  border-color:rgba(150,164,180,.30);color:#dce4ee;
+}
+.seg .btn.on{background:linear-gradient(180deg,#9c7530,#73531d);border-color:#f4c56a;color:#fff8e6}
 input[type=text],.frow input[type=text]{border-radius:8px;background:linear-gradient(180deg,rgba(6,8,11,.75),rgba(18,22,28,.75));
   border:1px solid rgba(140,154,170,.28);border-bottom-color:rgba(0,0,0,.6)}
 #worldList .world{border-radius:8px;background:linear-gradient(180deg,rgba(52,60,70,.70),rgba(28,33,40,.70));
@@ -544,7 +557,17 @@ input[type=text],.frow input[type=text]{border-radius:8px;background:linear-grad
   border:1px solid rgba(255,255,255,.10);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.08);
 }
-#vitals .vname{width:38px;font-size:9px;letter-spacing:.12em;color:rgba(236,242,250,.72)}
+#vitals .vname{width:28px;font-size:10px;letter-spacing:.04em;color:rgba(236,242,250,.78);text-transform:none}
+#compassHud{position:absolute;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);
+  display:flex;align-items:center;gap:8px;padding:4px 12px;border-radius:8px;
+  background:linear-gradient(180deg,rgba(18,22,28,.72),rgba(10,12,16,.58));
+  border:1px solid rgba(255,255,255,.16);box-shadow:0 2px 8px rgba(0,0,0,.45);
+  font-size:12px;color:#eef3f8;letter-spacing:.06em;white-space:nowrap;pointer-events:none}
+#compassHud .dir{color:#ffd98a;font-weight:700}
+#compassHud .sep{opacity:.4}
+#compassHud .home{color:#b8d7f5}
+#bodyFigure .eq.empty::before{content:attr(data-lbl);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-size:11px;color:rgba(255,255,255,.32);letter-spacing:0;pointer-events:none}
 .sbar{gap:2px;padding:2px;border-radius:4px;border-color:rgba(0,0,0,.65);
   background:linear-gradient(180deg,rgba(0,0,0,.55),rgba(0,0,0,.35))}
 .sbar i{width:9px;height:10px;border-radius:1px}
@@ -572,6 +595,7 @@ input[type=text],.frow input[type=text]{border-radius:8px;background:linear-grad
   <div id="crosshair"></div>
   <div id="digring"><div class="fill"></div></div>
   <div id="reticleHint"></div>
+  <div id="compassHud" class="hidden"><span class="dir">北</span><span class="sep">·</span><span class="home">出生点 0m</span></div>
   <div id="vitals"></div>
   <div id="hotbar"></div>
   <div id="itemname"></div>
@@ -716,7 +740,7 @@ input[type=text],.frow input[type=text]{border-radius:8px;background:linear-grad
     <h2 id="statTitle">生命体征</h2>
     <div id="statGrid" class="statgrid"></div>
     <div style="display:flex;gap:8px;margin-top:14px">
-      <button class="btn primary" id="btnStatsClose" style="flex:2">Return</button>
+      <button class="btn primary" id="btnStatsClose" style="flex:2">返回</button>
       <button class="btn danger" id="btnGiveUp" style="flex:1">重生</button>
     </div>
   </div>
@@ -775,12 +799,12 @@ input[type=text],.frow input[type=text]{border-radius:8px;background:linear-grad
         </div>
         <div id="bodyFigure">
           <canvas id="bodyPortrait" width="210" height="300"></canvas>
-          <div class="eq slot" id="eq0" data-eq="0" style="left:14px;top:8px"></div>
-          <div class="eq slot" id="eq1" data-eq="1" style="left:14px;top:74px"></div>
-          <div class="eq slot" id="eq2" data-eq="2" style="right:14px;top:74px"></div>
-          <div class="eq slot" id="eq3" data-eq="3" style="left:14px;top:168px"></div>
-          <div class="eq slot" id="eq4" data-eq="4" style="right:14px;top:196px"></div>
-          <div class="eq slot" id="eq5" data-eq="5" style="right:14px;top:262px"></div>
+          <div class="eq slot empty" id="eq0" data-eq="0" data-lbl="头" title="头部护甲" style="left:14px;top:8px"></div>
+          <div class="eq slot empty" id="eq1" data-eq="1" data-lbl="内" title="内衣 / 胸甲" style="left:14px;top:74px"></div>
+          <div class="eq slot empty" id="eq2" data-eq="2" data-lbl="外" title="外套 / 大衣" style="right:14px;top:74px"></div>
+          <div class="eq slot empty" id="eq3" data-eq="3" data-lbl="裤" title="护腿 / 长裤" style="left:14px;top:168px"></div>
+          <div class="eq slot empty" id="eq4" data-eq="4" data-lbl="袜" title="袜子" style="right:14px;top:196px"></div>
+          <div class="eq slot empty" id="eq5" data-eq="5" data-lbl="鞋" title="靴子 / 鞋" style="right:14px;top:262px"></div>
         </div>
       </div>
       <div id="bodyMid">
@@ -877,17 +901,17 @@ input[type=text],.frow input[type=text]{border-radius:8px;background:linear-grad
   <div class="panel">
     <h2>操作说明</h2>
     <div style="font-size:13px;line-height:1.9;color:#cfd8e0">
-      <b style="color:#fff">PC：</b>WASD 移动 · 空格跳跃 · Shift 潜行 · Ctrl 冲刺 · 左键破坏 · 右键放置/使用 · 滚轮或 1-9/0 选择 · E 手工合成 · B 人物/食物 · C 切换第一/第三人称 · V 开关创造飞行 · Q 丢弃 · ESC 暂停<br>
+      <b style="color:#fff">PC：</b>WASD 移动 · 空格跳跃 · Shift 潜行（防摔边缘）/ 背包快捷转移 · Ctrl 冲刺 · 左键破坏/攻击 · 右键放置/交互/投掷/射箭 · 滚轮或 1-9/0 选择 · E 手工合成 · B 人物/食物 · C 循环第一/第三人称（后/前） · V 开关创造飞行 · Q 丢弃 · ESC 暂停<br>
       <b style="color:#fff">手机：</b>左下 MOVE 摇杆移动 · 右侧 LOOK 拖动视角 · 轻点放置/交互 · 长按破坏 · 左上 ◀人物/合成/配方 · 右上「…」展开视角、截图等按钮<br>
-      <b style="color:#fff">背包（拖动）：</b>按住物品拖到目标格松开放下（同种合并、异种与原格交换），拖到空白处松手回原格；原地轻点则粘在指针上，再点一下放下；右键按住抓一半；长按 450ms 出现红框进入逐格模式，拖过每格各放一个。把食物/衣物拖到人物图像上即可食用或穿戴。<br>
+      <b style="color:#fff">背包（拖动）：</b>按住物品拖到目标格松开放下（同种合并、异种与原格交换），拖到空白处松手回原格；原地轻点则粘在指针上，再点一下放下；右键按住抓一半；长按 450ms 出现红框进入逐格模式，点格子逐个放入；Shift+点击可快捷合成或快速转移/穿戴。把食物/衣物拖到人物图像上即可食用或穿戴。<br>
       <b style="color:#fff">内置鼠标：</b>打开物品栏/人物/熔炉/箱子时指针保持捕获（拖动不会跑出窗口），按 <b>`</b> 键释放捕获恢复系统光标、再按一次重新捕获；失锁会自动退回真实光标。可在设置里关闭「内置鼠标」。<br>
       <b style="color:#fff">按住 <b>Alt</b>：</b>游戏中临时放开鼠标（不暂停），可以直接点击屏幕上的按钮/快捷栏，松开 Alt 自动重新锁定。<br>
-      <b style="color:#fff">生存：</b>打树拿木头 → 木板/工作台 → 木镐挖石头 → 石/铜/铁/钻石工具。夜晚与洞穴会刷出熊、狼、鬣狗，满月夜会出现狼人。火把与营火可照明取暖。<br>
-      <b style="color:#fff">农耕：</b>用铲子把泥土/草方块变成耕地（靠近水会变成湿耕地），种下黑麦种子，等它抽穗变黄后收割得到黑麦，可烤面包。<br>
-      <b style="color:#fff">骑乘：</b>击杀马或骆驼可得皮革，8 张皮革在工作台围成一圈（中间留空）合成马鞍；手持马鞍对准马/骆驼右键（手机轻点）即可骑上，WASD/摇杆骑行、空格跳跃、拖动视角转向，Shift 或 R 下马。马与骆驼的跑速比步行快得多，长途赶路首选。<br>
-      <b style="color:#fff">气候：</b>世界有春夏秋冬四季（每季 3 天），冬季更容易下雪、作物生长慢，秋季树叶转黄。<br>
-      <b style="color:#fff">体温：</b>雪原、夜晚、水中有失温风险，皮革/毛皮衣物与火源保暖；穿戴越多层越保暖（保暖值以 CLO 显示）。<br>
-      <b style="color:#fff">睡觉：</b>在柔软方块上、头顶 9 格有遮蔽时，点 Body/Food 窗口里的 Zzz 按钮睡到天亮。
+      <b style="color:#fff">生存与工具：</b>打树拿木头 → 木板/工作台 → 木镐挖石头 → 铜/铁/钻石工具与金属护甲。支持木门、铁门、活板门、木栅栏、梯子、火药桶（右键引爆）、水桶/岩浆桶（装卸流体）、指南针（随身显示方位与出生点距离）。手持火把/油灯/岩浆桶可实时照亮周围并威慑狼群。<br>
+      <b style="color:#fff">战斗与狩猎：</b>手持长矛右键投掷（落地可拾回），弓配箭矢远程射击；生肉有食物中毒风险，尽量烤熟或制作南瓜汤食用；野外偶见墓碑，下挖两格往往藏着遗物箱。<br>
+      <b style="color:#fff">物理与农耕：</b>沙子与砾石悬空会受重力下落，冰面行走有惯性打滑，仙人掌触碰会扎伤；用铲子开垦泥土/草方块为耕地（临水自动湿润），种植黑麦种子收割磨粉烤面包，采集野生棉花可织线制作棉被床铺。<br>
+      <b style="color:#fff">骑乘：</b>8 张皮革围成一圈合成马鞍，手持马鞍对准马或骆驼右键即可骑乘，Shift 或 R 下马。<br>
+      <b style="color:#fff">气候与体温：</b>春夏秋冬四季轮转（每季 3 天），雪原、雨淋、夜晚与深水会降低体温；屋顶避雨、营火/燃炉烘烤与多层衣物（CLO 保暖）可抵御严寒。<br>
+      <b style="color:#fff">睡觉与重生：</b>在棉被床铺或柔软方块上、头顶 9 格有遮蔽时即可入睡至天亮；右键棉被床铺还能绑定个人重生点。
     </div>
     <button class="btn primary" id="btnHelpClose">返回</button>
   </div>

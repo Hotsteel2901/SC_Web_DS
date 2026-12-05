@@ -173,7 +173,7 @@ UI.buildVitals = function(){
   if(!box) return;
   box.innerHTML='';
   UI.hudBars={};
-  const rows=[['hp','HP'],['st','STA'],['fd','FOOD'],['rs','SLEEP'],['wt','WET'],['tp','HEAT']];
+  const rows=[['hp','生命'],['st','体力'],['fd','饥饿'],['rs','睡眠'],['wt','潮湿'],['tp','体温']];
   for(const [k,label] of rows){
     const r=el('div','vrow',box);
     const n=el('span','vname',r); n.textContent=label;
@@ -181,7 +181,7 @@ UI.buildVitals = function(){
   }
   const ox=el('div','vrow',box);
   ox.id='oxRow'; ox.classList.add('hidden');
-  const on=el('span','vname',ox); on.textContent='AIR';
+  const on=el('span','vname',ox); on.textContent='氧气';
   UI.hudBars.ox=segBar(ox,10,'wt');
 };
 
@@ -235,6 +235,7 @@ UI.refreshBars = function(){
     fillSeg(hb.rs, p.rest/p.maxRest);
     fillSeg(hb.wt, p.wetness/p.maxWetness);
     fillSeg(hb.tp, p.temp/p.maxTemp);
+    if(hb.tp) hb.tp.classList.toggle('cold', p.temp<6);
     const lowAir=(p.breath<p.maxBreath-0.05)||p.headInWater;
     const oy=D('oxRow');
     if(oy) oy.classList.toggle('hidden', !lowAir);
@@ -259,26 +260,62 @@ UI.update = function(dt){
   D('dmgflash').style.opacity=p.hurtT>0?Math.min(1,p.hurtT*3):0;
   D('coldflash').style.opacity=(p.temp<4 && !p.creative)?0.5:0;
   const hint=D('reticleHint');
-  if(g.target && !UI.isModal()){
-    const s=p.selected();
-    const it=s?B.items[s.id]:null;
+  const s=p.selected();
+  const it=s?B.items[s.id]:null;
+  if(!UI.isModal()){
     let txt='';
-    const def=B.defs[g.target.id];
-    if(def.en==='workbench') txt='轻点/右键：打开工作台';
-    else if(def.en==='furnace') txt='轻点/右键：打开熔炉';
-    else if(def.en==='chest') txt='轻点/右键：打开箱子';
-    else if(def.en==='campfire') txt='轻点/右键：打开营火';
-    else if(it && it.food) txt='轻点/右键：食用 '+it.cn;
-    else if(it && it.place!==undefined) txt='轻点/右键：放置 '+it.cn;
-    if(txt){ hint.textContent=txt; hint.style.opacity=0.85; } else hint.style.opacity=0;
+    if(g.target){
+      const def=B.defs[g.target.id];
+      if(def.en==='workbench') txt='轻点/右键：打开工作台';
+      else if(def.en==='furnace') txt='轻点/右键：打开熔炉';
+      else if(def.en==='chest') txt='轻点/右键：打开箱子';
+      else if(def.en==='campfire') txt='轻点/右键：打开营火';
+      else if(def.en==='wood_door'||def.en==='iron_door'||def.en==='trapdoor') txt='轻点/右键：开关'+def.cn;
+      else if(def.en==='keg') txt='轻点/右键：点燃火药桶';
+      else if(def.en==='bed') txt='轻点/右键：设重生点并入睡';
+      else if(it && it.tool==='shovel' && (def.en==='grass'||def.en==='dirt')) txt='轻点/右键：开垦耕地';
+      else if(it && it.id==='bucket' && (def.en==='water'||def.en==='magma')) txt='轻点/右键：装满'+def.cn;
+      else if(it && (it.id==='water_bucket'||it.id==='magma_bucket')) txt='轻点/右键：倒出'+(it.id==='water_bucket'?'水':'岩浆');
+      else if(it && it.id==='bow') txt='右键：拉弓射箭';
+      else if(it && it.throwDmg) txt='右键：投掷 '+it.cn;
+      else if(it && it.food) txt='轻点/右键：食用 '+it.cn;
+      else if(it && it.place!==undefined) txt='轻点/右键：放置 '+it.cn;
+    } else if(it){
+      if(it.id==='bow') txt='右键：拉弓射箭';
+      else if(it.throwDmg) txt='右键：投掷 '+it.cn;
+      else if(it.food && p.food<p.maxFood-0.5 && it.place===undefined) txt='右键：食用 '+it.cn;
+    }
+    if(txt){ hint.textContent=txt; hint.style.opacity=0.88; } else hint.style.opacity=0;
   } else hint.style.opacity=0;
+  const cmp=D('compassHud');
+  if(cmp){
+    const hasCmp = !UI.isModal() && p.countItem && p.countItem('compass')>0;
+    cmp.classList.toggle('hidden', !hasCmp);
+    if(hasCmp){
+      const fx=-Math.sin(p.yaw), fz=-Math.cos(p.yaw);
+      const heading=Math.atan2(fx, -fz);
+      const dirs=['北','东北','东','东南','南','西南','西','西北'];
+      const di=((Math.round(heading/(Math.PI/4))%8)+8)%8;
+      cmp.children[0].textContent=dirs[di]+' '+(((heading*180/Math.PI)%360+360)%360|0)+'°';
+      if(g.spawn){
+        const tx=g.spawn.x-p.x, tz=g.spawn.z-p.z;
+        const dist=Math.hypot(tx,tz);
+        const rel=Math.atan2(tx,-tz)-heading;
+        const arrows=['↑','↗','→','↘','↓','↙','←','↖'];
+        const ai=((Math.round(rel/(Math.PI/4))%8)+8)%8;
+        cmp.children[2].textContent='出生点 '+arrows[ai]+' '+Math.round(dist)+'m';
+      }
+    }
+  }
   if(SC.settings.debug){
     const d=D('debug'); d.classList.remove('hidden');
     const w=g.world;
+    const seasons=['春','夏','秋','冬'];
+    const sname=seasons[(g.season|0)&3]||'春';
     d.textContent='FPS '+g.fps.toFixed(0)+'  位置 '+p.x.toFixed(1)+' '+p.y.toFixed(1)+' '+p.z.toFixed(1)+
       '\n区块 '+w.chunks.size+'  网格 '+SC.R.sections.size+'  绘制 '+SC.R.stats.draws+
-      '\n时间 '+((g.timeOfDay*24)|0)+'时  天气 '+(w.weather.snowing?'雪':w.weather.raining?'雨':'晴')+
-      '\n生物 '+g.entities.filter(e=>e.def).length+'  掉落 '+g.entities.filter(e=>!e.def).length;
+      '\n第'+((g.time/900|0)+1)+'天·'+sname+' '+((w.timeOfDay*24)|0)+'时  天气 '+(w.weather.snowing?'雪':w.weather.raining?'雨':'晴')+
+      '\n等级 Lv.'+p.level+'  生物 '+g.entities.filter(e=>e.def).length+'  掉落 '+g.entities.filter(e=>!e.def).length;
   } else D('debug').classList.add('hidden');
   UI.refreshHotbar(false);
   UI.updateGhost();
@@ -389,6 +426,7 @@ UI.pressSlot = function(el, ev){
     return;
   }
   if(el._isBody) return;
+  if(ev && ev.shiftKey && !h && UI.shiftClickSlot(el)) return;
   if(opts.output){ UI.takeOutput(el._arr, el._i, el); return; }
   if(opts.equip){ UI.takeEquip(el._arr, el._i, el); return; }
   const arr=el._arr, i=el._i, s=arr[i];
@@ -597,7 +635,7 @@ UI.vmouseBegin = function(){
   UI.vcursor.style.transform='translate('+(UI.vmouse.x-12)+'px,'+(UI.vmouse.y-12)+'px)';
   UI.vcursor.classList.add('on');
   UI.vmouse.detached=false;
-  try{ cv.requestPointerLock(); }catch(e){}
+  tryLock(cv);
   clearTimeout(UI.vmouse.tryT);
   UI.vmouse.tryT=setTimeout(()=>{
     if(UI.vmouseWant() && document.pointerLockElement!==cv) UI.vmouseDetach(true);
@@ -731,6 +769,84 @@ UI.newHand = function(item, arr, idx, el, ev){
           x, y, downX:x, downY:y, downT:performance.now(),
           pid:(ev&&ev.pointerId!==undefined)?ev.pointerId:-1, swept:null, longT:null};
 };
+UI.shiftClickSlot = function(el){
+  const g=UI.game, p=g && g.player;
+  if(!p) return false;
+  const arr=el._arr, i=el._i, opts=el._opts||{};
+  if(!arr) return false;
+  const moveRange=(stack, dstArr, from, to)=>{
+    const max=slotMax(stack.id);
+    for(let k=from;k<to && stack.count>0;k++){
+      const d=dstArr[k];
+      if(d && d.id===stack.id && d.count<max){
+        const add=Math.min(max-d.count, stack.count);
+        d.count+=add; stack.count-=add;
+      }
+    }
+    for(let k=from;k<to && stack.count>0;k++){
+      if(!dstArr[k]){
+        const add=Math.min(max, stack.count);
+        dstArr[k]={id:stack.id, count:add, dur:stack.dur};
+        stack.count-=add;
+      }
+    }
+    return stack.count<=0;
+  };
+  if(opts.output && arr===UI.craftOutArr){
+    let crafted=0;
+    for(let k=0;k<16;k++){
+      const out=arr[0]; if(!out) break;
+      const copy={id:out.id, count:out.count, dur:B.maxDur(out.id)||undefined};
+      if(!moveRange(copy, p.inv, 0, 40)) break;
+      UI.consumeCraftIngredients();
+      p.addExp(2);
+      UI.recomputeCraft();
+      crafted++;
+    }
+    if(crafted>0){ SC.AU.craft(); UI.afterChange(); }
+    return true;
+  }
+  const s=arr[i];
+  if(!s) return false;
+  if(opts.output || opts.equip || (UI.chest && arr===UI.chest.slots) || (UI.furnace && (arr===UI.furnace.input||arr===UI.furnace.fuel||arr===UI.furnace.output))){
+    const copy={id:s.id, count:s.count, dur:s.dur};
+    moveRange(copy, p.inv, 0, 40);
+    arr[i]=copy.count>0?copy:null;
+    SC.AU.click(); UI.afterChange();
+    return true;
+  }
+  if(arr===p.inv){
+    if(UI.open==='screen-body'){
+      const it=B.items[s.id];
+      if(it && it.slot){
+        const si=p.slotIndexOf(s.id);
+        if(si>=0){
+          const cur=p.armor[si]||null;
+          p.armor[si]={id:s.id, count:1, dur:s.dur};
+          if(s.count>1){ s.count--; if(cur) p.addItem(cur.id,1); }
+          else arr[i]=cur;
+          SC.AU.click(); UI.afterChange();
+          return true;
+        }
+      }
+    }
+    if(UI.open==='screen-chest' && UI.chest){
+      const copy={id:s.id, count:s.count, dur:s.dur};
+      moveRange(copy, UI.chest.slots, 0, data30(UI.chest.slots));
+      arr[i]=copy.count>0?copy:null;
+      SC.AU.click(); UI.afterChange();
+      return true;
+    }
+    const copy={id:s.id, count:s.count, dur:s.dur};
+    if(i<10) moveRange(copy, p.inv, 10, 40);
+    else moveRange(copy, p.inv, 0, 10);
+    arr[i]=copy.count>0?copy:null;
+    SC.AU.click(); UI.afterChange();
+    return true;
+  }
+  return false;
+};
+
 UI.takeOutput = function(arr, i, e){
   const out=arr[i];
   if(!out) return;
@@ -782,6 +898,7 @@ UI.renderSlotContent = function(e, s){
     ic=e.firstChild;
   }
   const cnt=e.children[1], dur=e.children[2];
+  e.classList.toggle('empty', !s);
   if(s){
     const item=B.items[s.id];
     applyIcon(ic, item?item.icon:s.id);
@@ -799,9 +916,12 @@ UI.showTip = function(e, s){
   const item=B.items[s.id];
   let html='<b>'+B.itemName(s.id)+'</b>';
   if(item && item.desc) html+='<div class="d">'+item.desc+'</div>';
-  if(item && item.tool) html+='<div class="d">速度 '+(item.speed).toFixed(1)+' · 伤害 '+(item.dmg).toFixed(1)+'</div>';
-  if(item && item.food) html+='<div class="d">饱食 +'+item.food+'</div>';
+  if(item && item.tool) html+='<div class="d">速度 '+(item.speed).toFixed(1)+' · 伤害 '+(item.dmg).toFixed(1)+(item.throwDmg?' · 投掷 '+item.throwDmg:'')+'</div>';
+  else if(item && item.rangedDmg) html+='<div class="d">远程伤害 '+item.rangedDmg+'</div>';
+  if(item && item.food) html+='<div class="d">饱食 +'+item.food+(item.warmFood?' · 暖身':'')+'</div>';
   if(item && item.armor!==undefined) html+='<div class="d">护甲 +'+item.armor+' · 保暖 +'+item.warm+'</div>';
+  const md=B.maxDur(s.id);
+  if(md && s.dur!==undefined) html+='<div class="d">耐久 '+Math.max(0,Math.round(s.dur))+' / '+md+'</div>';
   t.innerHTML=html;
   t.classList.add('on');
   const r=e.getBoundingClientRect();
@@ -1014,13 +1134,16 @@ UI.refreshBody = function(){
   set('barFood','txtFood',p.food,p.maxFood);
   set('barWet','txtWet',p.wetness,p.maxWetness);
   set('barHeat','txtHeat',p.temp,p.maxTemp);
+  const bh=D('barHeat'); if(bh) bh.classList.toggle('cold', p.temp<6);
   set('barXp','txtXp',p.exp,p.expNext);
   const {a,warm}=p.armorPoints();
+  const strM=p.strengthMult?p.strengthMult():(1+a*0.02);
+  const resM=p.resilienceMult?p.resilienceMult():(1+a*0.08);
   const m=D('multipliers');
   if(m){
     m.innerHTML=
-      '<div class="slrow"><span class="k">Strength 力量</span><span class="v">'+fmtMult(1+a*0.02)+'</span></div>'+
-      '<div class="slrow"><span class="k">Resilience 韧性</span><span class="v">'+fmtMult(1+a*0.08)+'</span></div>'+
+      '<div class="slrow"><span class="k">Strength 力量</span><span class="v">'+fmtMult(strM)+'</span></div>'+
+      '<div class="slrow"><span class="k">Resilience 韧性</span><span class="v">'+fmtMult(resM)+'</span></div>'+
       '<div class="slrow"><span class="k">Speed 速度</span><span class="v">'+fmtMult(SC.UI.speedMult(p))+'</span></div>'+
       '<div class="slrow"><span class="k">Insulation 保暖</span><span class="v">'+(warm*0.9).toFixed(2)+' CLO</span></div>';
   }
@@ -1065,6 +1188,8 @@ UI.refreshStats = function(){
   const g=D('statGrid');
   if(!g) return;
   const {a,warm}=p.armorPoints();
+  const strM=p.strengthMult?p.strengthMult():(1+a*0.02);
+  const resM=p.resilienceMult?p.resilienceMult():(1+a*0.08);
   const segs='<i></i>'.repeat(12);
   const bar=(id,label,v,max,cls)=>'<div class="statrow"><span class="lbl">'+label+'</span><div class="sbar '+cls+'" id="'+id+'">'+segs+'</div>'+
     '<span class="val">'+Math.round(v)+' / '+Math.round(max)+'</span></div>';
@@ -1075,12 +1200,12 @@ UI.refreshStats = function(){
       bar('stRest','Sleep 睡眠',p.rest,p.maxRest,'rs')+
       bar('stFood','Food 食物',p.food,p.maxFood,'fd')+
       bar('stWet','Wetness 潮湿',p.wetness,p.maxWetness,'wt')+
-      bar('stHeat','Body Heat 体温',p.temp,p.maxTemp,'tp')+
+      bar('stHeat','Body Heat 体温',p.temp,p.maxTemp,'tp'+(p.temp<6?' cold':''))+
     '</div>'+
     '<div>'+
       bar('stXp','Experience 经验',p.exp,p.expNext,'xp')+
-      statRow('Strength 力量', fmtMult(1+a*0.02), true)+
-      statRow('Resilience 韧性', fmtMult(1+a*0.08), true)+
+      statRow('Strength 力量', fmtMult(strM), true)+
+      statRow('Resilience 韧性', fmtMult(resM), true)+
       statRow('Speed 速度', fmtMult(UI.speedMult(p)), true)+
       statRow('Insulation 保暖', (warm*0.9).toFixed(2)+' CLO', true)+
       statRow('Armor 护甲', a.toFixed(1), true)+
@@ -1274,16 +1399,19 @@ UI.bindButtons = function(){
   D('btnFurnaceClose').onclick=()=>{ UI.returnHand(); UI.furnace=null; UI.setScreen(null); };
   D('btnChestClose').onclick=()=>{ UI.returnHand(); UI.chest=null; UI.setScreen(null); };
   D('btnRecipClose').onclick=()=>UI.setScreen(null);
-  D('btnHelpClose').onclick=()=>UI.setScreen('screen-menu');
+  D('btnHelpClose').onclick=()=>UI.setScreen(UI.returnTo||'screen-menu');
   D('btnSettingsMenu').onclick=()=>{ UI.returnTo='screen-menu'; UI.setScreen('screen-settings'); };
-  D('btnHelp').onclick=()=>UI.setScreen('screen-help');
+  D('btnHelp').onclick=()=>{ UI.returnTo='screen-menu'; UI.setScreen('screen-help'); };
   D('btnRespawn').onclick=()=>{ UI.game.respawn(); UI.setScreen(null); };
   D('btnDeathQuit').onclick=()=>UI.game.quit();
   D('btnSleep').onclick=()=>{
     const g=UI.game;
     if(g.sleeping) return;
     if(g.player.rest>13 && g.player.health>0) UI.toast('现在还不困，晚点再睡吧');
-    else if(!g.player.sleep(g)) UI.toast('这里无法入睡：需要柔软方块与头顶 9 格遮蔽');
+    else if(!g.player.sleep(g)){
+      const r=g.player.sleepReason?g.player.sleepReason(g):null;
+      UI.toast(r||'这里无法入睡：需要床铺或柔软方块与头顶 9 格遮蔽');
+    }
   };
   D('btnStats').onclick=()=>UI.openStats();
   D('btnStatsClose').onclick=()=>UI.setScreen('screen-body');
@@ -1334,8 +1462,9 @@ UI.openRecip = function(){ UI.renderRecip(); UI.setScreen('screen-recip'); };
 /* ---- SC2 "..." action bar commands ---- */
 UI.cycleCamera = function(){
   const g=UI.game;
-  g.camMode=((g.camMode|0)+1)%2;
-  UI.toast(g.camMode===0?'第一人称视角':'第三人称视角');
+  g.camMode=((g.camMode|0)+1)%3;
+  const names=['第一人称视角','第三人称视角（后）','第三人称视角（前）'];
+  UI.toast(names[g.camMode]||'第一人称视角');
 };
 UI.screenshot = function(){
   try{
@@ -1400,13 +1529,17 @@ UI.spawnAnimal = function(){
 UI.updatePauseInfo = function(){
   const g=UI.game;
   const modes=['创造','无害','生存','挑战','残酷'];
+  const seasons=['春 Spring','夏 Summer','秋 Autumn','冬 Winter'];
   const p=g.player, w=g.world;
   const day=(g.world.timeOfDay*24)|0;
+  const sp=g.spawn?Math.round(g.spawn.x)+', '+Math.round(g.spawn.y)+', '+Math.round(g.spawn.z):'-';
   const rows=[
     ['Game Mode 模式', modes[p.mode]||'生存'],
     ['World Seed 种子', String(g.seed)],
     ['Level 等级', 'Level '+p.level],
     ['Position 位置', p.x.toFixed(0)+', '+p.y.toFixed(0)+', '+p.z.toFixed(0)],
+    ['Respawn 重生点', sp],
+    ['Season 季节', seasons[(g.season|0)&3]||'春 Spring'],
     ['In World 时间', (day<10?'0':'')+day+':00 · 第 '+((g.time/900|0)+1)+' 天'],
     ['Weather 天气', w.weather.snowing?'Snow 雪':w.weather.raining?'Rain 雨':'Clear 晴'],
     ['Creatures 生物', g.entities.filter(e=>e.def).length+' 只 / '+g.entities.filter(e=>!e.def).length+' 个掉落物'],

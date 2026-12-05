@@ -14,26 +14,78 @@ const FACES = [
   {n:[0,0,-1], o:[1,0,0], u:[-1,0,0], v:[0,1,0]}
 ];
 const DUS = [-1,1,1,-1], DVS = [-1,-1,1,1];
-/* Layout of a packed light-queue entry: 21 bits for each horizontal axis,
-   7 bits for y (HEIGHT is 128). Kept in a plain number, so the whole packing
-   stays an exact integer below 2^53. */
+/* Facing dir 0..3 -> world face index: 0:+Z(4), 1:-Z(5), 2:+X(0), 3:-X(1) */
+const DIR_FACE = [4, 5, 0, 1];
 const LP_HALF = 1<<20, LP_AXIS = 1<<21, LP_Y = 1<<7;
 
+/* Static fallback boxes (meta === 0) kept for compatibility */
 B.boxes = B.defs.map(d=>{
   switch(d.model){
-    case 'none': return [];
+    case 'none': case 'cross': case 'torch': case 'ladder': case 'liquid': return [];
     case 'slab': return [[0,0,0,1,0.5,1]];
     case 'layer': return [[0,0,0,1,0.125,1]];
     case 'stairs': return [[0,0,0,1,0.5,1],[0,0.5,0,1,1,0.5]];
     case 'campfire': return [[0,0,0,1,0.25,1]];
-    case 'cross': case 'torch': return [];
+    case 'cactus': return [[0.0625,0,0.0625,0.9375,1,0.9375]];
+    case 'door': return [[0,0,0.82,1,1,1]];
+    case 'trapdoor': return [[0,0,0,1,0.18,1]];
+    case 'fence': return [[0.34,0,0.34,0.66,1.45,0.66]];
+    case 'keg': return [[0.12,0,0.12,0.88,0.92,0.88]];
+    case 'bed': return [[0,0,0,1,0.32,1]];
+    case 'tombstone': return [[0.18,0,0.36,0.82,0.95,0.64]];
     default: return d.solid ? [[0,0,0,1,1,1]] : [];
   }
 });
+
+/* Dynamic meta-aware collision boxes (stairs, doors, trapdoors, fences) */
+const STAIR_BOXES = [
+  [[0,0,0,1,0.5,1],[0,0.5,0,1,1,0.5]],     /* dir 0 (+Z front -> back step on -Z) */
+  [[0,0,0,1,0.5,1],[0,0.5,0.5,1,1,1]],     /* dir 1 (-Z front -> back step on +Z) */
+  [[0,0,0,1,0.5,1],[0,0.5,0,0.5,1,1]],     /* dir 2 (+X front -> back step on -X) */
+  [[0,0,0,1,0.5,1],[0.5,0.5,0,1,1,1]]      /* dir 3 (-X front -> back step on +X) */
+];
+const DOOR_CLOSED = [
+  [[0,0,0.82,1,1,1]],                      /* dir 0: +Z edge */
+  [[0,0,0,1,1,0.18]],                      /* dir 1: -Z edge */
+  [[0.82,0,0,1,1,1]],                      /* dir 2: +X edge */
+  [[0,0,0,0.18,1,1]]                       /* dir 3: -X edge */
+];
+const DOOR_OPEN = [
+  [[0,0,0,0.18,1,1]],                      /* swung open 90 deg */
+  [[0.82,0,0,1,1,1]],
+  [[0,0,0,1,1,0.18]],
+  [[0,0,0.82,1,1,1]]
+];
+const TRAP_CLOSED = [[0,0,0,1,0.18,1]];
+const TRAP_OPEN = [
+  [[0,0,0,1,1,0.18]],
+  [[0,0,0.82,1,1,1]],
+  [[0,0,0,0.18,1,1]],
+  [[0.82,0,0,1,1,1]]
+];
+B.getBoxes = function(id, meta){
+  if(id<=0) return [];
+  const d=B.defs[id];
+  if(!d) return [];
+  if(!meta) return B.boxes[id];
+  const dir = meta & 3;
+  const open = !!(meta & 4);
+  if(d.model==='stairs') return STAIR_BOXES[dir];
+  if(d.model==='door') return open ? DOOR_OPEN[dir] : DOOR_CLOSED[dir];
+  if(d.model==='trapdoor') return open ? TRAP_OPEN[dir] : TRAP_CLOSED;
+  return B.boxes[id];
+};
+
 B.isOpaque = id=> id!==0 && B.defs[id].opaque;
 B.isLiquid = id=> id!==0 && !!B.defs[id].liquid;
 B.isSolid = id=> id!==0 && B.defs[id].solid && !B.defs[id].liquid;
-B.blockLight = id=> id===0?0:(B.defs[id].light||0);
+B.blockLight = (id, meta)=>{
+  if(id===0) return 0;
+  const d=B.defs[id];
+  if(!d) return 0;
+  if(d.en==='furnace' && (meta&4)) return 13;
+  return d.light||0;
+};
 
 class MeshBuf {
   constructor(){ this.data = new Uint8Array(1<<16); this.len=0; this.inds = new Uint32Array(1<<13); this.icount=0; this.vcount=0; }
@@ -50,6 +102,7 @@ class Chunk {
   constructor(cx,cz){
     this.cx=cx; this.cz=cz;
     this.blocks = new Uint8Array(CH*CH*HH);
+    this.meta = new Uint8Array(CH*CH*HH);
     this.sky = new Uint8Array(CH*CH*HH);
     this.blk = new Uint8Array(CH*CH*HH);
     this.heights = new Uint8Array(CH*CH);
@@ -74,23 +127,23 @@ class World {
     this.editsByChunk = new Map();
     this.chests = new Map();
     this.furnaces = new Map();
+    this.crops = new Map();
+    this.saplings = new Map();
     this.meshQueue = [];
     this.genQueue = [];
+    this.fallingQueue = [];
+    this.liquidQueue = [];
     this.time = 0;
     this.dayTime = 0.30;
     this.weather = {type:1, raining:false, snowing:false, intensity:0, timer: 600, target:0};
     this.pendingLights = [];
-    /* Deferred light propagation. generateChunk() used to run seedLight() ->
-       flushLight() as one synchronous flood fill, which was the single biggest
-       source of the "hitch every time terrain loads" complaint: the cost of a
-       chunk is unbounded, so a per-frame chunk *count* budget could never
-       prevent it. Instead the light queue is drained incrementally, a slice
-       per frame, with a time budget. */
     this.lightQueue = [];
     this._lightHead = 0;
     this.lightCarry = [];
     this.lightDirtyChunks = new Set();
     this.reseedChunks = new Set();
+    this._bufO = new MeshBuf();
+    this._bufW = new MeshBuf();
     this.stats = {chunks:0, meshes:0, verts:0, lightSlices:0};
   }
 
@@ -152,6 +205,13 @@ class World {
     if(!c||!c.generated) return -1;
     return c.blocks[this.idx(x-cx*CH, y, z-cz*CH)];
   }
+  getMeta(x,y,z){
+    if(y<0||y>=HH) return 0;
+    const cx=Math.floor(x/CH), cz=Math.floor(z/CH);
+    const c=this.chunkAt(cx,cz);
+    if(!c||!c.generated) return 0;
+    return c.meta[this.idx(x-cx*CH, y, z-cz*CH)];
+  }
   getBlockDef(x,y,z){ const id=this.getBlock(x,y,z); return id<=0?null:B.defs[id]; }
   getSky(x,y,z){
     if(y<0) return 0; if(y>=HH) return 15;
@@ -180,13 +240,6 @@ class World {
     c.blk[this.idx(x-cx*CH,y,z-cz*CH)]=v;
   }
 
-  /* Light queue entries are packed as exact doubles, not int32 bit fields.
-     The bitwise version spent 10 bits per axis, so it only round-tripped world
-     coords in [-512,511]: outside that window every seed decoded to a wrong
-     position, and the chunk that owned it never received its sunlight — the
-     whole world past 512 blocks went pitch black. With doubles each axis gets
-     21 bits (±1048575 blocks, i.e. ±64k chunks) and the packed value stays an
-     exact integer below 2^53. */
   packLight(x,y,z){ return ((x+LP_HALF)*LP_AXIS + (z+LP_HALF))*LP_Y + y; }
   unpackX(p){ return Math.floor(p/(LP_AXIS*LP_Y))-LP_HALF; }
   unpackY(p){ return p%LP_Y; }
@@ -194,29 +247,22 @@ class World {
 
   generateChunk(c){
     if(c.generated) return;
-    const data = this.gen.generate(c.cx, c.cz, c.blocks);
+    const data = this.gen.generate(c.cx, c.cz, c.blocks, c.meta, this);
     c.heights.set(data.heights);
     c.biomes.set(data.biomes);
     const em = this.editsByChunk.get(c.cx+','+c.cz);
-    if(em) for(const [i,v] of em) c.blocks[i] = v;
+    if(em) for(const [i,v] of em){
+      if(Array.isArray(v)){ c.blocks[i] = v[0]; c.meta[i] = v[1]|0; }
+      else { c.blocks[i] = v; c.meta[i] = 0; }
+    }
     c.generated = true;
     this.seedLight(c);
     this.reseedChunks.add(c.cx+','+c.cz);
-    /* remember which chunk the queued seeds belong to, so once the deferred
-       light has settled we can rebuild its mesh (and its neighbours') with the
-       final light values instead of the half-propagated ones */
     this.lightDirtyChunks.add(c.cx+','+c.cz);
     this.markNeighborsDirty(c.cx,c.cz);
     this.scheduleMesh(c.cx,c.cz);
   }
 
-  /* Called from the streaming scheduler once the light queue has drained.
-     First re-admits the light that was lost while a chunk did not exist yet
-     (see reseedFromNeighbors) — deliberately *here* rather than right after
-     generateChunk, because by now the new chunk has lit itself and the filter
-     can skip the border cells it already lights brighter; run against a still
-     dark chunk it would re-queue every lit border cell. Then re-queues the
-     sections that were meshed from unsettled light. */
   flushLightDirty(){
     if(this.reseedChunks.size){
       for(const k of this.reseedChunks){
@@ -225,8 +271,6 @@ class World {
         if(c && c.generated) this.reseedFromNeighbors(c);
       }
       this.reseedChunks.clear();
-      /* the re-seeded cells are queued again, so this pass has more light to
-         settle and the sections below are rebuilt on the next settle */
     }
     if(!this.lightDirtyChunks.size) return;
     for(const k of this.lightDirtyChunks){
@@ -275,6 +319,17 @@ class World {
     const c=this.chunkAt(cx,cz);
     if(c && c.generated){ c.dirty[s]=true; this.scheduleMesh(cx,cz); }
   }
+  markSectionRangeDirty(minX,minY,minZ,maxX,maxY,maxZ){
+    const cx0=Math.floor((minX-1)/CH), cx1=Math.floor((maxX+1)/CH);
+    const cz0=Math.floor((minZ-1)/CH), cz1=Math.floor((maxZ+1)/CH);
+    const sy0=Math.max(0, Math.floor((minY-1)/SEC)), sy1=Math.min(NSEC-1, Math.floor((maxY+1)/SEC));
+    for(let cz=cz0;cz<=cz1;cz++) for(let cx=cx0;cx<=cx1;cx++){
+      const c=this.chunkAt(cx,cz);
+      if(!c||!c.generated) continue;
+      for(let s=sy0;s<=sy1;s++) c.dirty[s]=true;
+      this.scheduleMesh(cx,cz);
+    }
+  }
 
   seedLight(c){
     let q=this.pendingLights;
@@ -284,28 +339,18 @@ class World {
       const top=this.idx(x,HH-1,z);
       if(c.blocks[top]===0){ c.sky[top]=15; q.push(this.packLight(x0+x,HH-1,z0+z)); }
       for(let yy=0; yy<HH; yy++){
-        const id=c.blocks[this.idx(x,yy,z)];
-        if(id && (B.defs[id].light||0)>0){
-          c.blk[this.idx(x,yy,z)] = B.defs[id].light;
-          q.push(this.packLight(x0+x,yy,z0+z));
+        const ii=this.idx(x,yy,z);
+        const id=c.blocks[ii];
+        if(id){
+          const bl=B.blockLight(id, c.meta[ii]);
+          if(bl>0){ c.blk[ii]=bl; q.push(this.packLight(x0+x,yy,z0+z)); }
         }
       }
     }
-    /* hand the seeds to the deferred drain instead of flooding synchronously */
     this.enqueueLights(q);
     q.length=0;
   }
 
-  /* Re-admit the light that was lost while this chunk did not exist yet.
-     Propagation into a chunk that has not been generated is dropped (there is
-     no array to write to), and the deferred queue never revisits it — so a
-     chunk streaming in next to lit terrain keeps its caves and overhangs pitch
-     black forever, until something re-dirties it. Re-seeding is cheap because
-     the four border planes are filtered against the new chunk: a cell is only
-     queued when its light would actually raise the value on the other side,
-     which in open terrain filters out essentially everything (both sides are
-     already 15). Light from a diagonal neighbour arrives transitively, since it
-     had already settled into the side chunk we do read. */
   reseedFromNeighbors(c){
     const q=[];
     const x0=c.cx*CH, z0=c.cz*CH, CHH=CH*CH;
@@ -314,8 +359,6 @@ class World {
       const nc=this.chunkAt(c.cx+dx,c.cz+dz);
       if(!nc||!nc.generated) continue;
       const ncx0=nc.cx*CH, ncz0=nc.cz*CH;
-      /* the neighbour column that sits against c, and (fixing the other axis)
-         the column inside c that it feeds; both walk the full height */
       const nbx=dx!==0 ? (dx<0?x0-1:x0+CH) : x0;
       const nbz=dz!==0 ? (dz<0?z0-1:z0+CH) : z0;
       const lbx=dx<0?0:(dx>0?CH-1:0);
@@ -328,8 +371,6 @@ class World {
         const ti=(dx!==0?lbx:i)+(dz!==0?lbz:i)*CH+y*CHH;
         const id=c.blocks[ti];
         if(id!==0 && B.defs[id].opaque) continue;
-        /* the step being re-admitted is the lateral one, so the straight-down
-           shortcut of drainLights() does not apply to this test */
         const cost=(id!==0 && B.defs[id].liquid) ? 2 : 1;
         if(nsky>1 && nsky-cost>c.sky[ti]) q.push(this.packLight(nx,y,nz));
         else if(nblk>1 && nblk-cost>c.blk[ti]) q.push(this.packLight(nx,y,nz));
@@ -338,18 +379,11 @@ class World {
     if(q.length) this.enqueueLights(q);
   }
 
-  /* Append seeds to the deferred light queue. */
   enqueueLights(list){
     const lq=this.lightQueue;
     for(let i=0;i<list.length;i++) lq.push(list[i]);
   }
 
-  /* Drain the light queue for at most `budgetMs` milliseconds. Called once per
-     frame from the streaming scheduler, so terrain light always settles within
-     a few frames instead of stalling the frame that generated the chunk.
-     Neighbour access is resolved against the carrying chunk's flat arrays with
-     a cached chunk reference, which removes ~8 Map lookups per visited cell
-     versus going through getSky/getBlk/setSkyRaw/setBlkRaw. */
   drainLights(budgetMs){
     const lq=this.lightQueue;
     if(!lq.length) return 0;
@@ -358,15 +392,9 @@ class World {
     let work=0;
     while(lq.length){
       if(performance.now()-t0 > budgetMs) break;
-      /* bounded inner batch keeps the clock check cheap */
       for(let k=0;k<64 && lq.length;k++){
         const p=lq.pop();
         const x=this.unpackX(p), y=this.unpackY(p), z=this.unpackZ(p);
-        /* cache the owning chunk + local coords for this cell.
-           Math.floor, not |0: truncation is only equal to floor for positive
-           values, so every negative world coord resolved to the neighbouring
-           chunk (and a negative local index), which silently wrote light into
-           unrelated cells and left the whole negative half of the world dark. */
         const cx=Math.floor(x/CH_), cz=Math.floor(z/CH_);
         const c=this.chunkAt(cx,cz);
         if(!c||!c.generated) continue;
@@ -402,22 +430,13 @@ class World {
     return lq.length;
   }
 
-  /* True while deferred lighting still has work queued. Terrain sections
-     affected by pending light are re-queued once it settles. */
   lightsPending(){ return this.lightQueue.length>0; }
 
-  addLight(x,y,z,skyVal,blkVal){
-    let q=this.pendingLights;
-    if(skyVal!==undefined && skyVal>this.getSky(x,y,z)){ this.setSkyRaw(x,y,z,skyVal); q.push(this.packLight(x,y,z)); }
-    if(blkVal!==undefined && blkVal>this.getBlk(x,y,z)){ this.setBlkRaw(x,y,z,blkVal); q.push(this.packLight(x,y,z)); }
-    if(q.length) this.flushLight(q);
-  }
-
   costFor(id){ return (id!==0 && B.defs[id].liquid) ? 2 : 1; }
-  flushLight(q){
+  flushLight(q, bounds){
     let guard = 0;
     while(q.length){
-      if(++guard > 4000000) break;
+      if(++guard > 400000) break;
       const p=q.pop();
       const x=this.unpackX(p), y=this.unpackY(p), z=this.unpackZ(p);
       let sky=this.getSky(x,y,z), blk=this.getBlk(x,y,z);
@@ -430,67 +449,289 @@ class World {
         if(id<0) continue;
         if(id!==0 && B.defs[id].opaque) continue;
         const cost=this.costFor(id);
+        let changed=false;
         if(sky>1){
-          let v = (f===3 && sky===15 && id===0) ? 15 : sky-cost;
-          if(v>this.getSky(nx,ny,nz)){ this.setSkyRaw(nx,ny,nz,v); q.push(this.packLight(nx,ny,nz)); }
+          const v = (f===3 && sky===15 && id===0) ? 15 : sky-cost;
+          if(v>this.getSky(nx,ny,nz)){ this.setSkyRaw(nx,ny,nz,v); q.push(this.packLight(nx,ny,nz)); changed=true; }
         }
         if(blk>1){
           const v=blk-cost;
-          if(v>this.getBlk(nx,ny,nz)){ this.setBlkRaw(nx,ny,nz,v); q.push(this.packLight(nx,ny,nz)); }
+          if(v>this.getBlk(nx,ny,nz)){ this.setBlkRaw(nx,ny,nz,v); q.push(this.packLight(nx,ny,nz)); changed=true; }
+        }
+        if(changed && bounds){
+          if(nx<bounds[0]) bounds[0]=nx; if(ny<bounds[1]) bounds[1]=ny; if(nz<bounds[2]) bounds[2]=nz;
+          if(nx>bounds[3]) bounds[3]=nx; if(ny>bounds[4]) bounds[4]=ny; if(nz>bounds[5]) bounds[5]=nz;
         }
       }
     }
   }
 
-  relightArea(x,y,z){
-    const r=16;
-    const q=this.pendingLights;
-    q.length=0;
-    for(let dz=-r;dz<=r;dz+=4) for(let dx=-r;dx<=r;dx+=4) for(let dy=-r;dy<=r;dy+=4){
-      const xx=x+dx, yy=y+dy, zz=z+dz;
-      if(yy<0||yy>=HH) continue;
-      if(this.getSky(xx,yy,zz)>0) q.push(this.packLight(xx,yy,zz));
-      if(this.getBlk(xx,yy,zz)>0) q.push(this.packLight(xx,yy,zz));
+  /* True BFS light removal: clears propagated light when a torch is broken or
+     an opaque roof blocks sunlight, then re-floods surviving border emitters. */
+  removeBlockLight(x,y,z, oldVal, reseed, bounds){
+    if(oldVal<=0) return;
+    this.setBlkRaw(x,y,z,0);
+    const rq=[[x,y,z,oldVal]];
+    let head=0;
+    while(head<rq.length && head<16000){
+      const cur=rq[head++];
+      const cx=cur[0], cy=cur[1], cz=cur[2], v=cur[3];
+      for(let f=0;f<6;f++){
+        const fn=FACES[f].n;
+        const nx=cx+fn[0], ny=cy+fn[1], nz=cz+fn[2];
+        if(ny<0||ny>=HH) continue;
+        const nv=this.getBlk(nx,ny,nz);
+        if(nv<=0) continue;
+        const nid=this.getBlock(nx,ny,nz);
+        const own=nid>0 ? B.blockLight(nid, this.getMeta(nx,ny,nz)) : 0;
+        if(nv < v && own===0){
+          this.setBlkRaw(nx,ny,nz,0);
+          rq.push([nx,ny,nz,nv]);
+          if(bounds){
+            if(nx<bounds[0]) bounds[0]=nx; if(ny<bounds[1]) bounds[1]=ny; if(nz<bounds[2]) bounds[2]=nz;
+            if(nx>bounds[3]) bounds[3]=nx; if(ny>bounds[4]) bounds[4]=ny; if(nz>bounds[5]) bounds[5]=nz;
+          }
+        } else if(nv >= v || own>0){
+          if(own>0 && nv < own) this.setBlkRaw(nx,ny,nz,own);
+          reseed.push(this.packLight(nx,ny,nz));
+        }
+      }
     }
-    this.flushLight(q);
   }
 
-  setBlock(x,y,z,id,silent){
+  removeSkyLight(x,y,z, oldVal, reseed, bounds){
+    if(oldVal<=0) return;
+    this.setSkyRaw(x,y,z,0);
+    const rq=[[x,y,z,oldVal]];
+    let head=0;
+    while(head<rq.length && head<24000){
+      const cur=rq[head++];
+      const cx=cur[0], cy=cur[1], cz=cur[2], v=cur[3];
+      for(let f=0;f<6;f++){
+        const fn=FACES[f].n;
+        const nx=cx+fn[0], ny=cy+fn[1], nz=cz+fn[2];
+        if(ny<0||ny>=HH) continue;
+        const nv=this.getSky(nx,ny,nz);
+        if(nv<=0) continue;
+        const downDirect = (f===3 && v===15 && nv===15);
+        if(downDirect || nv < v){
+          this.setSkyRaw(nx,ny,nz,0);
+          rq.push([nx,ny,nz,nv]);
+          if(bounds){
+            if(nx<bounds[0]) bounds[0]=nx; if(ny<bounds[1]) bounds[1]=ny; if(nz<bounds[2]) bounds[2]=nz;
+            if(nx>bounds[3]) bounds[3]=nx; if(ny>bounds[4]) bounds[4]=ny; if(nz>bounds[5]) bounds[5]=nz;
+          }
+        } else if(nv >= v){
+          reseed.push(this.packLight(nx,ny,nz));
+        }
+      }
+    }
+  }
+
+  _recordEdit(cx,cz,x,y,z,i,id,meta){
+    const val = meta ? [id, meta] : id;
+    this.edits.set(x+','+y+','+z, val);
+    const ck=cx+','+cz;
+    let em=this.editsByChunk.get(ck);
+    if(!em){ em=new Map(); this.editsByChunk.set(ck, em); }
+    em.set(i, val);
+  }
+
+  setMeta(x,y,z,meta,silent){
+    if(y<0||y>=HH) return false;
+    const cx=Math.floor(x/CH), cz=Math.floor(z/CH);
+    const c=this.chunks.get(this.key(cx,cz));
+    if(!c||!c.generated) return false;
+    const i=this.idx(x-cx*CH,y,z-cz*CH);
+    const oldMeta=c.meta[i];
+    if(oldMeta===meta) return false;
+    const id=c.blocks[i];
+    const oldBL=B.blockLight(id, oldMeta);
+    const newBL=B.blockLight(id, meta);
+    c.meta[i]=meta;
+    if(!silent){
+      this._recordEdit(cx,cz,x,y,z,i,id,meta);
+      if(oldBL !== newBL){
+        const bounds=[x,y,z,x,y,z];
+        const reseed=[];
+        if(oldBL > newBL) this.removeBlockLight(x,y,z, Math.max(oldBL, c.blk[i]), reseed, bounds);
+        if(newBL > 0){ c.blk[i]=newBL; reseed.push(this.packLight(x,y,z)); }
+        for(let f=0;f<6;f++){
+          const fn=FACES[f].n;
+          const nx=x+fn[0], ny=y+fn[1], nz=z+fn[2];
+          if(this.getBlk(nx,ny,nz)>0) reseed.push(this.packLight(nx,ny,nz));
+        }
+        if(reseed.length) this.flushLight(reseed, bounds);
+        this.markSectionRangeDirty(bounds[0],bounds[1],bounds[2],bounds[3],bounds[4],bounds[5]);
+      }
+    }
+    this.markBlockDirty(x,y,z);
+    this.flushEdit(cx,cz,x,y,z);
+    return true;
+  }
+
+  setBlock(x,y,z,id,silent,meta){
     if(y<0||y>=HH) return false;
     const cx=Math.floor(x/CH), cz=Math.floor(z/CH);
     const c=this.chunks.get(this.key(cx,cz));
     if(!c||!c.generated) return false;
     const i=this.idx(x-cx*CH,y,z-cz*CH);
     const old=c.blocks[i];
-    if(old===id) return false;
+    const oldMeta=c.meta[i];
+    const newMeta=(meta||0)&255;
+    if(old===id && oldMeta===newMeta) return false;
+    const oldSky=c.sky[i], oldBlk=c.blk[i];
+    const oldLight=B.blockLight(old, oldMeta);
+    const newLight=B.blockLight(id, newMeta);
+    const oldOpaque = old!==0 && B.defs[old].opaque;
+    const newOpaque = id!==0 && B.defs[id].opaque;
     c.blocks[i]=id;
+    c.meta[i]=newMeta;
     c.empty[y/SEC|0] = false;
     if(!silent){
-      this.edits.set(x+','+y+','+z, id);
-      const ck=cx+','+cz;
-      let em=this.editsByChunk.get(ck);
-      if(!em){ em=new Map(); this.editsByChunk.set(ck, em); }
-      em.set(i, id);
-      this.clearLightAt(x,y,z);
-      const ns=[];
-      if(id!==0 && (B.defs[id].light||0)>0){ c.blk[i]=B.defs[id].light; ns.push(this.packLight(x,y,z)); }
-      for(let f=0;f<6;f++){
-        const n=FACES[f].n;
-        const nx=x+n[0],ny=y+n[1],nz=z+n[2];
-        if(this.getSky(nx,ny,nz)>0) ns.push(this.packLight(nx,ny,nz));
-        if(this.getBlk(nx,ny,nz)>0) ns.push(this.packLight(nx,ny,nz));
+      this._recordEdit(cx,cz,x,y,z,i,id,newMeta);
+      const bounds=[x,y,z,x,y,z];
+      const reseed=[];
+      /* 1. Block light removal if an emitter disappeared or opaque cut off light */
+      if(oldLight > newLight || (newOpaque && oldBlk > 0)){
+        this.removeBlockLight(x,y,z, Math.max(oldBlk, oldLight), reseed, bounds);
       }
-      if(ns.length){ this.pendingLights=ns; this.flushLight(this.pendingLights); this.pendingLights=[]; }
+      /* 2. Sky light removal if placing an opaque block blocks sky light */
+      if(newOpaque && oldSky > 0){
+        this.removeSkyLight(x,y,z, oldSky, reseed, bounds);
+      }
+      /* 3. Seed new emitter or admit neighbour light into opened cell */
+      if(newLight > 0){
+        c.blk[i] = newLight;
+        reseed.push(this.packLight(x,y,z));
+      }
+      if(!newOpaque){
+        for(let f=0;f<6;f++){
+          const fn=FACES[f].n;
+          const nx=x+fn[0], ny=y+fn[1], nz=z+fn[2];
+          if(ny>=HH){ c.sky[i]=15; reseed.push(this.packLight(x,y,z)); continue; }
+          if(ny<0) continue;
+          if(this.getSky(nx,ny,nz)>0) reseed.push(this.packLight(nx,ny,nz));
+          if(this.getBlk(nx,ny,nz)>0) reseed.push(this.packLight(nx,ny,nz));
+        }
+      }
+      if(reseed.length){
+        this.flushLight(reseed, bounds);
+      }
+      if(bounds[0]!==x||bounds[3]!==x||bounds[1]!==y||bounds[4]!==y||bounds[2]!==z||bounds[5]!==z){
+        this.markSectionRangeDirty(bounds[0],bounds[1],bounds[2],bounds[3],bounds[4],bounds[5]);
+      }
+      /* Schedule gravity checks for falling blocks above or at this cell */
+      if(id>0 && B.defs[id].falling) this.scheduleGravity(x,y,z);
+      if(id===0 || B.defs[id].liquid){
+        const up=this.getBlock(x,y+1,z);
+        if(up>0 && B.defs[up].falling) this.scheduleGravity(x,y+1,z);
+      }
+      /* Schedule bounded liquid flow if water/magma placed or opened adjacent */
+      if(id>0 && B.defs[id].liquid) this.scheduleLiquid(x,y,z, 6);
+      else if(id===0){
+        for(let f=0;f<6;f++){
+          const fn=FACES[f].n;
+          const nb=this.getBlock(x+fn[0],y+fn[1],z+fn[2]);
+          if(nb>0 && B.defs[nb].liquid) this.scheduleLiquid(x+fn[0],y+fn[1],z+fn[2], 5);
+        }
+      }
+      /* Clean up unsupported plants/torches directly above a removed solid block */
+      if(oldOpaque && !newOpaque){
+        const upId=this.getBlock(x,y+1,z);
+        if(upId>0 && B.defs[upId].plant && B.defs[upId].en!=='cactus' && (B.defs[upId].model!=='torch' || this.getMeta(x,y+1,z)===0)){
+          this.setBlock(x,y+1,z,0,false,0);
+        }
+      }
     }
     this.markBlockDirty(x,y,z);
     this.flushEdit(cx,cz,x,y,z);
     return true;
   }
+
+  scheduleGravity(x,y,z){
+    if(this.fallingQueue.length < 256) this.fallingQueue.push([x,y,z,0.08]);
+  }
+  updateFalling(dt){
+    const q=this.fallingQueue;
+    if(!q.length) return;
+    for(let i=q.length-1;i>=0;i--){
+      q[i][3]-=dt;
+      if(q[i][3]>0) continue;
+      const [x,y,z]=q[i];
+      q.splice(i,1);
+      if(y<=1) continue;
+      const id=this.getBlock(x,y,z);
+      if(id<=0 || !B.defs[id].falling) continue;
+      const below=this.getBlock(x,y-1,z);
+      if(below===0 || (below>0 && B.defs[below].liquid)){
+        this.setBlock(x,y,z,0,false,0);
+        this.setBlock(x,y-1,z,id,false,0);
+        this.scheduleGravity(x,y-1,z);
+        const above=this.getBlock(x,y+1,z);
+        if(above>0 && B.defs[above].falling) this.scheduleGravity(x,y+1,z);
+      }
+    }
+  }
+
+  scheduleLiquid(x,y,z,ttl){
+    if(ttl<=0 || this.liquidQueue.length>128) return;
+    this.liquidQueue.push([x,y,z,ttl,0.22]);
+  }
+  updateLiquids(dt){
+    const q=this.liquidQueue;
+    if(!q.length) return;
+    const WATER=B.byEn.water.id, MAGMA=B.byEn.magma.id, COB=B.byEn.cobblestone.id;
+    let steps=0;
+    for(let i=q.length-1;i>=0 && steps<12;i--){
+      q[i][4]-=dt;
+      if(q[i][4]>0) continue;
+      const [x,y,z,ttl]=q[i];
+      q.splice(i,1);
+      steps++;
+      const id=this.getBlock(x,y,z);
+      if(id!==WATER && id!==MAGMA) continue;
+      /* Check magma + water interaction -> cobblestone + sizzle */
+      const dirs=[[0,-1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]];
+      let fell=false;
+      for(let d=0;d<dirs.length;d++){
+        const nx=x+dirs[d][0], ny=y+dirs[d][1], nz=z+dirs[d][2];
+        if(ny<=1||ny>=HH-1) continue;
+        const nb=this.getBlock(nx,ny,nz);
+        if(nb<0) continue;
+        if((id===WATER && nb===MAGMA) || (id===MAGMA && nb===WATER)){
+          this.setBlock(nx,ny,nz,COB,false,0);
+          if(SC.AU && SC.AU.sizzle) SC.AU.sizzle();
+          continue;
+        }
+        if(d===0 && nb===0){
+          this.setBlock(nx,ny,nz,id,false,0);
+          if(ttl>1) this.scheduleLiquid(nx,ny,nz,ttl-1);
+          fell=true;
+          break;
+        }
+        if(d>0 && !fell && nb===0 && ttl>2){
+          const support=this.getBlock(x,y-1,z);
+          if(support>0 && support!==id && B.defs[support].solid){
+            this.setBlock(nx,ny,nz,id,false,0);
+            this.scheduleLiquid(nx,ny,nz,ttl-2);
+          }
+        }
+      }
+    }
+  }
+
   flushEdit(cx,cz,x,y,z){
     const c=this.chunkAt(cx,cz);
     if(!c || !c.generated || !this.canMesh(c)) return;
     const s=Math.max(0,Math.min(NSEC-1, y/SEC|0));
     if(c.dirty[s]) this.rebuildSection(cx,cz,s);
+    /* Also immediately rebuild touched neighbour edge sections so edits never lag a frame */
+    const lx=x-cx*CH, lz=z-cz*CH;
+    if(lx===0) this.rebuildSection(cx-1,cz,s);
+    if(lx===CH-1) this.rebuildSection(cx+1,cz,s);
+    if(lz===0) this.rebuildSection(cx,cz-1,s);
+    if(lz===CH-1) this.rebuildSection(cx,cz+1,s);
   }
   rebuildSection(cx,cz,s){
     const c=this.chunkAt(cx,cz);
@@ -498,19 +739,13 @@ class World {
     c.dirty[s]=false; c.queued[s]=false;
     const mesh=this.buildMesh(cx,cz,s);
     if(mesh && SC.R && SC.R.uploadSection) SC.R.uploadSection(cx,cz,s,mesh);
-    c.meshes[s]=mesh||null;
-  }
-  clearLightAt(x,y,z){
-    const v=this.getSky(x,y,z);
-    this.setSkyRaw(x,y,z,0);
-    this.setBlkRaw(x,y,z,0);
-    if(v>0) this.relightArea(x,y,z);
+    c.meshes[s]=!!mesh;
   }
 
   raycast(ox,oy,oz, dx,dy,dz, maxDist, hitLiquid, skipPlants){
     let x=Math.floor(ox), y=Math.floor(oy), z=Math.floor(oz);
     const stepX=dx>0?1:-1, stepY=dy>0?1:-1, stepZ=dz>0?1:-1;
-    const tDX=Math.abs(1/dx), tDY=Math.abs(1/dy), tDZ=Math.abs(1/dz);
+    const tDX=Math.abs(1/(dx||1e-9)), tDY=Math.abs(1/(dy||1e-9)), tDZ=Math.abs(1/(dz||1e-9));
     let tMX=((dx>0? x+1-ox : ox-x))*tDX;
     let tMY=((dy>0? y+1-oy : oy-y))*tDY;
     let tMZ=((dz>0? z+1-oz : oz-z))*tDZ;
@@ -521,11 +756,11 @@ class World {
       if(id>0 && (hitLiquid || !B.defs[id].liquid)){
         const d0=B.defs[id];
         if(!(skipPlants && (d0.model==='cross' || d0.model==='torch' || d0.model==='campfire'))){
-        let fx=0,fy=0,fz=0;
-        if(face===0) fx=1; else if(face===1) fx=-1;
-        else if(face===2) fy=1; else if(face===3) fy=-1;
-        else if(face===4) fz=1; else if(face===5) fz=-1;
-        return {x,y,z,id,face,px:x+fx,py:y+fy,pz:z+fz,dist:t};
+          let fx=0,fy=0,fz=0;
+          if(face===0) fx=1; else if(face===1) fx=-1;
+          else if(face===2) fy=1; else if(face===3) fy=-1;
+          else if(face===4) fz=1; else if(face===5) fz=-1;
+          return {x,y,z,id,face,px:x+fx,py:y+fy,pz:z+fz,dist:t};
         }
       }
       if(tMX<tMY && tMX<tMZ){ x+=stepX; t=tMX; tMX+=tDX; face=stepX>0?1:0; }
@@ -536,28 +771,33 @@ class World {
   }
 
   topSolidY(x,z){
-    const cx=Math.floor(x/CH), cz=Math.floor(z/CH);
+    const xi=Math.floor(x), zi=Math.floor(z);
+    const cx=Math.floor(xi/CH), cz=Math.floor(zi/CH);
     const c=this.chunks.get(this.key(cx,cz));
     if(!c||!c.generated) return W.SEA;
-    let y=HH-1;
-    for(; y>0; y--){ const id=c.blocks[this.idx(x-cx*CH,y,z-cz*CH)]; if(id>0 && B.defs[id].solid && !B.defs[id].liquid) return y; }
+    for(let y=HH-1; y>0; y--){
+      const id=c.blocks[this.idx(xi-cx*CH,y,zi-cz*CH)];
+      if(id>0 && B.defs[id].solid && !B.defs[id].liquid) return y;
+    }
     return 0;
   }
   highestAt(x,z,includeLiquid){
-    const cx=Math.floor(x/CH), cz=Math.floor(z/CH);
+    const xi=Math.floor(x), zi=Math.floor(z);
+    const cx=Math.floor(xi/CH), cz=Math.floor(zi/CH);
     const c=this.chunks.get(this.key(cx,cz));
     if(!c||!c.generated) return -1;
     for(let y=HH-1;y>=0;y--){
-      const id=c.blocks[this.idx(x-cx*CH,y,z-cz*CH)];
+      const id=c.blocks[this.idx(xi-cx*CH,y,zi-cz*CH)];
       if(id>0 && (includeLiquid || !B.defs[id].liquid)) return y;
     }
     return -1;
   }
   biomeAt(x,z){
-    const cx=Math.floor(x/CH), cz=Math.floor(z/CH);
+    const xi=Math.floor(x), zi=Math.floor(z);
+    const cx=Math.floor(xi/CH), cz=Math.floor(zi/CH);
     const c=this.chunks.get(this.key(cx,cz));
     if(!c||!c.generated) return 2;
-    return c.biomes[((z-cz*CH)<<4)|(x-cx*CH)];
+    return c.biomes[((zi-cz*CH)<<4)|(xi-cx*CH)];
   }
   isRaining(){ return this.weather.raining || this.weather.snowing; }
   canSeeSky(x,y,z){
@@ -570,11 +810,12 @@ class World {
     if(!c||!c.generated) return null;
     if(!this.canMesh(c)) return null;
     const y0=sy*SEC, y1=Math.min(HH,y0+SEC);
-    const opaque=new MeshBuf(), water=new MeshBuf();
+    const opaque=this._bufO, water=this._bufW;
+    opaque.reset(); water.reset();
     const x0=cx*CH, z0=cz*CH;
     const self=this;
     let any=false;
-    function put(buf, px,py,pz, tile, u, v, face, ao, sky, blk, tint, flags){
+    function put(buf, px,py,pz, tile, u, v, face, ao, sky, blk, flags){
       buf.ensure(20);
       const d=buf.data, o=buf.len;
       d[o]=px&255; d[o+1]=(px>>8)&255;
@@ -590,16 +831,19 @@ class World {
       buf.len+=20;
       any=true;
     }
-    function tri(buf, base, flip){
+    /* Winding-preserving quad triangulation with AO anisotropy diagonal flip */
+    function tri(buf, base, flip, altDiag){
       buf.ensureIdx(6);
       const a=buf.inds;
-      if(flip){ a[buf.icount++]=base; a[buf.icount++]=base+2; a[buf.icount++]=base+1; a[buf.icount++]=base; a[buf.icount++]=base+3; a[buf.icount++]=base+2; }
-      else { a[buf.icount++]=base; a[buf.icount++]=base+1; a[buf.icount++]=base+2; a[buf.icount++]=base; a[buf.icount++]=base+2; a[buf.icount++]=base+3; }
+      if(!altDiag){
+        if(flip){ a[buf.icount++]=base; a[buf.icount++]=base+2; a[buf.icount++]=base+1; a[buf.icount++]=base; a[buf.icount++]=base+3; a[buf.icount++]=base+2; }
+        else    { a[buf.icount++]=base; a[buf.icount++]=base+1; a[buf.icount++]=base+2; a[buf.icount++]=base; a[buf.icount++]=base+2; a[buf.icount++]=base+3; }
+      } else {
+        if(flip){ a[buf.icount++]=base+1; a[buf.icount++]=base; a[buf.icount++]=base+3; a[buf.icount++]=base+1; a[buf.icount++]=base+3; a[buf.icount++]=base+2; }
+        else    { a[buf.icount++]=base+1; a[buf.icount++]=base+2; a[buf.icount++]=base+3; a[buf.icount++]=base+1; a[buf.icount++]=base+3; a[buf.icount++]=base; }
+      }
       buf.vcount+=4;
     }
-    /* Light samples are packed into an int (sky<<5 | blk<<1 | opaque) with -1
-       for "outside the loaded world", so the inner loop neither allocates a
-       small object per sample nor repeats voxel lookups. */
     const sampleLight=(x,y,z)=>{
       const id=self.getBlock(x,y,z);
       if(id<0) return -1;
@@ -610,27 +854,25 @@ class World {
       const hs=[0,0,0,0], lsky=[0,0,0,0], lblk=[0,0,0,0];
       const nx=wx+F.n[0], ny=wy+F.n[1], nz=wz+F.n[2];
       const ux=F.u[0], uy=F.u[1], uz=F.u[2], vx=F.v[0], vy=F.v[1], vz=F.v[2];
-      /* the four corners only ever read the 3x3 neighbourhood of the face's
-         outer cell, so sample those nine cells once instead of 17 times */
       const cid=self.getBlock(nx,ny,nz);
       const S=[
-        sampleLight(nx-ux-vx, ny-uy-vy, nz-uz-vz),   /* -u -v */
-        sampleLight(nx-vx,    ny-vy,    nz-vz),      /*    -v */
-        sampleLight(nx+ux-vx, ny+uy-vy, nz+uz-vz),   /* +u -v */
-        sampleLight(nx-ux,    ny-uy,    nz-uz),      /* -u    */
+        sampleLight(nx-ux-vx, ny-uy-vy, nz-uz-vz),
+        sampleLight(nx-vx,    ny-vy,    nz-vz),
+        sampleLight(nx+ux-vx, ny+uy-vy, nz+uz-vz),
+        sampleLight(nx-ux,    ny-uy,    nz-uz),
         cid<0 ? -1 : ((self.getSky(nx,ny,nz)<<5)|(self.getBlk(nx,ny,nz)<<1)|((cid!==0 && B.defs[cid].opaque)?1:0)),
-        sampleLight(nx+ux,    ny+uy,    nz+uz),      /* +u    */
-        sampleLight(nx-ux+vx, ny-uy+vy, nz-uz+vz),   /* -u +v */
-        sampleLight(nx+vx,    ny+vy,    nz+vz),      /*    +v */
-        sampleLight(nx+ux+vx, ny+uy+vy, nz+uz+vz)    /* +u +v */
+        sampleLight(nx+ux,    ny+uy,    nz+uz),
+        sampleLight(nx-ux+vx, ny-uy+vy, nz-uz+vz),
+        sampleLight(nx+vx,    ny+vy,    nz+vz),
+        sampleLight(nx+ux+vx, ny+uy+vy, nz+uz+vz)
       ];
       const DEF=15<<5;
       for(let k=0;k<4;k++){
         const du=DUS[k], dv=DVS[k];
         let s0=S[4];
-        let s1=S[4+du];                    /* neighbour +/- u   */
-        let s2=S[(dv+1)*3+1];              /* neighbour +/- v   */
-        let s3=S[(dv+1)*3+(du+1)];         /* neighbour +/- u +/- v */
+        let s1=S[4+du];
+        let s2=S[(dv+1)*3+1];
+        let s3=S[(dv+1)*3+(du+1)];
         if(s0<0) s0=DEF;
         if(s1<0) s1=s0; if(s2<0) s2=s0; if(s3<0) s3=s0;
         const o1=s1&1, o2=s2&1, o3=s3&1;
@@ -651,14 +893,35 @@ class World {
         const py=ly+min[1]+(max[1]-min[1])*(F.o[1]+F.u[1]*cu+F.v[1]*cv);
         const pz=lz+min[2]+(max[2]-min[2])*(F.o[2]+F.u[2]*cu+F.v[2]*cv);
         put(buf, Math.round(px*16), Math.round(py*8), Math.round(pz*16), tile,
-          cu?255:0, cv?255:0, face, [hs[0],hs[1],hs[2],hs[3]], lsky, lblk, 0, flags);
+          cu?255:0, cv?255:0, face, hs, lsky, lblk, flags);
       }
-      tri(buf, base, face===0 || face===1);
+      const altDiag = (hs[0] + hs[2]) < (hs[1] + hs[3]);
+      tri(buf, base, face===0 || face===1, altDiag);
     };
-    const emitCube=(lx,ly,lz, wx,wy,wz,id,def, box, skipMask)=>{
+    const emitSubBox=(lx,ly,lz, wx,wy,wz, def, box, tileOverride, extraFlags, skipCull)=>{
       const min=box[0], max=box[1];
       for(let f=0;f<6;f++){
-        if(skipMask && (skipMask&(1<<f))) continue;
+        if(!skipCull){
+          const F=FACES[f];
+          const touchBoundary = (f===0&&max[0]>=0.999)||(f===1&&min[0]<=0.001)||(f===2&&max[1]>=0.999)||(f===3&&min[1]<=0.001)||(f===4&&max[2]>=0.999)||(f===5&&min[2]<=0.001);
+          if(touchBoundary){
+            const nb=self.getBlock(wx+F.n[0],wy+F.n[1],wz+F.n[2]);
+            if(nb<0) continue;
+            if(nb!==0 && B.defs[nb].opaque) continue;
+          }
+        }
+        const tile = typeof tileOverride==='function' ? tileOverride(f) : (tileOverride!==undefined ? tileOverride : B.faceTile(def,f));
+        emitFace(opaque, lx,ly,lz, wx,wy,wz, f, min, max, tile, extraFlags||0);
+      }
+    };
+    const emitCube=(lx,ly,lz, wx,wy,wz,id,def, box, meta)=>{
+      const min=box[0], max=box[1];
+      const frontFace = def.directional ? DIR_FACE[meta&3] : 4;
+      const isLitFurnace = def.en==='furnace' && !!(meta&4);
+      const frontTileLit = isLitFurnace ? B.addTile('furnace_front_lit') : -1;
+      const frontTileDef = (def.tex && def.tex.front) ? B.addTile(def.tex.front) : -1;
+      const sideTileDef = (def.tex && def.tex.side) ? B.addTile(def.tex.side) : -1;
+      for(let f=0;f<6;f++){
         const F=FACES[f];
         const nx=wx+F.n[0], ny=wy+F.n[1], nz=wz+F.n[2];
         const nb=self.getBlock(nx,ny,nz);
@@ -670,20 +933,37 @@ class World {
         if(def.en==='grass' && f===2) flags|=32;
         else if(def.en==='oak_leaves'||def.en==='birch_leaves'||def.en==='poplar_leaves') flags|=64;
         else if(def.en==='spruce_leaves') flags|=96;
-        const tile=B.faceTile(def,f);
+        let tile = B.faceTile(def,f);
+        if(def.directional && f!==2 && f!==3 && frontTileDef>=0){
+          if(f===frontFace){
+            tile = isLitFurnace ? frontTileLit : frontTileDef;
+            if(isLitFurnace) flags |= 128;
+          } else if(sideTileDef>=0){
+            tile = sideTileDef;
+          }
+        }
         emitFace(opaque, lx,ly,lz, wx,wy,wz, f, min, max, tile, flags);
       }
     };
+
+    const fireTile=B.addTile('fire');
+    const torchTile=B.addTile('torch');
+    const planksTile=B.addTile('planks');
+    const graniteTile=B.addTile('granite');
+    const ladderTile=B.addTile('ladder');
+
     for(let ly=0; ly<y1-y0; ly++){
       const y=y0+ly;
       for(let lz=0; lz<CH; lz++){
         for(let lx=0; lx<CH; lx++){
-          const id=c.blocks[this.idx(lx,y,lz)];
+          const ii=this.idx(lx,y,lz);
+          const id=c.blocks[ii];
           if(id===0) continue;
+          const meta=c.meta[ii];
           const def=B.defs[id];
           const wx=x0+lx, wz=z0+lz;
           if(def.model==='liquid'){
-            if(def.en!=='water'){ emitCube(lx,ly,lz,wx,y,wz,id,def,[[0,0,0],[1,1,1]]); continue; }
+            if(def.en!=='water'){ emitCube(lx,ly,lz,wx,y,wz,id,def,[[0,0,0],[1,0.92,1]],meta); continue; }
             const top = self.getBlock(wx,y+1,wz)!==id;
             const min=[0,0,0], max=[1,top?0.875:1,1];
             for(let f=0;f<6;f++){
@@ -706,25 +986,88 @@ class World {
             continue;
           }
           if(def.model==='cube'||def.model==='furnace'||def.model==='workbench'||def.model==='chest'){
-            emitCube(lx,ly,lz,wx,y,wz,id,def,[[0,0,0],[1,1,1]]);
+            emitCube(lx,ly,lz,wx,y,wz,id,def,[[0,0,0],[1,1,1]],meta);
+            continue;
+          }
+          if(def.model==='cactus'){
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.0625,0,0.0625],[0.9375,1,0.9375]],undefined,0,false);
             continue;
           }
           if(def.model==='slab'||def.model==='layer'){
             const h=def.model==='slab'?0.5:0.125;
-            emitCube(lx,ly,lz,wx,y,wz,id,def,[[0,0,0],[1,h,1]]);
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[0,0,0],[1,h,1]],undefined,0,false);
             continue;
           }
           if(def.model==='stairs'){
-            emitCube(lx,ly,lz,wx,y,wz,id,def,[[0,0,0],[1,0.5,1]]);
-            emitCube(lx,ly,lz,wx,y,wz,id,def,[[0,0.5,0],[1,1,0.5]]);
+            const boxes=STAIR_BOXES[meta&3];
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[boxes[0][0],boxes[0][1],boxes[0][2]],[boxes[0][3],boxes[0][4],boxes[0][5]]],undefined,0,false);
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[boxes[1][0],boxes[1][1],boxes[1][2]],[boxes[1][3],boxes[1][4],boxes[1][5]]],undefined,0,true);
+            continue;
+          }
+          if(def.model==='door'){
+            const b=(meta&4 ? DOOR_OPEN : DOOR_CLOSED)[meta&3][0];
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[b[0],b[1],b[2]],[b[3],b[4],b[5]]],undefined,0,true);
+            continue;
+          }
+          if(def.model==='trapdoor'){
+            const b=(meta&4 ? TRAP_OPEN[meta&3] : TRAP_CLOSED)[0];
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[b[0],b[1],b[2]],[b[3],b[4],b[5]]],undefined,0,true);
+            continue;
+          }
+          if(def.model==='fence'){
+            /* Center post + auto-connecting rails toward adjacent fences / opaque blocks */
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.375,0,0.375],[0.625,1,0.625]],planksTile,0,true);
+            const conn=(dx,dz)=>{
+              const nb=self.getBlock(wx+dx,y,wz+dz);
+              if(nb<=0) return false;
+              const nd=B.defs[nb];
+              return nd.model==='fence' || (nd.solid && nd.opaque);
+            };
+            if(conn(1,0)){
+              emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.625,0.22,0.43],[1,0.38,0.57]],planksTile,0,true);
+              emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.625,0.68,0.43],[1,0.84,0.57]],planksTile,0,true);
+            }
+            if(conn(-1,0)){
+              emitSubBox(lx,ly,lz,wx,y,wz,def,[[0,0.22,0.43],[0.375,0.38,0.57]],planksTile,0,true);
+              emitSubBox(lx,ly,lz,wx,y,wz,def,[[0,0.68,0.43],[0.375,0.84,0.57]],planksTile,0,true);
+            }
+            if(conn(0,1)){
+              emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.43,0.22,0.625],[0.57,0.38,1]],planksTile,0,true);
+              emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.43,0.68,0.625],[0.57,0.84,1]],planksTile,0,true);
+            }
+            if(conn(0,-1)){
+              emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.43,0.22,0],[0.57,0.38,0.375]],planksTile,0,true);
+              emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.43,0.68,0],[0.57,0.84,0.375]],planksTile,0,true);
+            }
+            continue;
+          }
+          if(def.model==='ladder'){
+            const dir=meta&3;
+            const lb = dir===0 ? [[0.06,0,0.88],[0.94,1,0.98]]
+                     : dir===1 ? [[0.06,0,0.02],[0.94,1,0.12]]
+                     : dir===2 ? [[0.88,0,0.06],[0.98,1,0.94]]
+                     :           [[0.02,0,0.06],[0.12,1,0.94]];
+            emitSubBox(lx,ly,lz,wx,y,wz,def,lb,ladderTile,0,true);
+            continue;
+          }
+          if(def.model==='keg'){
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.14,0,0.14],[0.86,0.90,0.86]],undefined,0,true);
+            continue;
+          }
+          if(def.model==='bed'){
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.02,0,0.02],[0.98,0.32,0.98]],undefined,0,true);
+            continue;
+          }
+          if(def.model==='tombstone'){
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.12,0,0.28],[0.88,0.16,0.72]],graniteTile,0,true);
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.22,0.16,0.40],[0.78,0.92,0.60]],undefined,0,true);
             continue;
           }
           if(def.model==='campfire'){
-            const logTile=B.addTile('campfire_log');
-            const fireTile=B.addTile('fire');
-            emitCube(lx,ly,lz,wx,y,wz,id,def,[[0.05,0,0.3],[0.95,0.22,0.7]]);
-            emitCube(lx,ly,lz,wx,y,wz,id,def,[[0.3,0,0.05],[0.7,0.22,0.95]]);
-            emitCross(opaque, lx,ly,lz, fireTile, 0.65, 0.1, 0.95, 128, self.getSky(wx,y,wz), self.getBlk(wx,y,wz));
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.06,0,0.32],[0.94,0.22,0.68]],undefined,0,true);
+            emitSubBox(lx,ly,lz,wx,y,wz,def,[[0.32,0,0.06],[0.68,0.22,0.94]],undefined,0,true);
+            emitCross(opaque, lx,ly,lz, fireTile, 0.72, 0.12, 0.96, 128, self.getSky(wx,y,wz), self.getBlk(wx,y,wz));
+            any=true;
             continue;
           }
           if(def.model==='cross'){
@@ -732,24 +1075,23 @@ class World {
             let flags=16;
             if(def.en==='tall_grass'||def.en==='rye') flags|=32;
             emitCross(opaque, lx,ly,lz, tile, 1.0, 0, 1.0, flags, self.getSky(wx,y,wz), self.getBlk(wx,y,wz));
+            any=true;
             continue;
           }
           if(def.model==='torch'){
-            const tile=B.addTile('torch');
-            emitCross(opaque, lx,ly,lz, tile, 0.38, 0.0, 0.95, 128, self.getSky(wx,y,wz), self.getBlk(wx,y,wz));
+            /* 3D shaft + flame cross; supports floor (meta=0) & 4 wall-mounted tilts (meta=1..4) */
+            const wall = meta & 7;
+            const ox = wall===1 ? 0.24 : wall===2 ? -0.24 : 0;
+            const oz = wall===3 ? 0.24 : wall===4 ? -0.24 : 0;
+            const oy = wall ? 0.14 : 0;
+            emitCross(opaque, lx+ox, ly+oy, lz+oz, torchTile, 0.44, 0.0, 0.92, 128, self.getSky(wx,y,wz), self.getBlk(wx,y,wz));
+            any=true;
             continue;
           }
         }
       }
     }
     if(!any) return {empty:true};
-    /* Vertex lighting is baked here. If the deferred light queue is still
-       draining, these values are only half-propagated — and the section is left
-       permanently dark, because a neighbour generated a frame later re-meshes it
-       *before* the light it spills over has landed, while flushLightDirty() only
-       re-queues the chunk that was just generated. Registering every section
-       built while light is pending closes that window: once the queue drains,
-       flushLightDirty() rebuilds it with the settled values. */
     if(this.lightQueue.length) this.lightDirtyChunks.add(cx+','+cz);
     return {opaque, water};
   }
@@ -765,7 +1107,7 @@ function emitCross(buf, lx,ly,lz, tile, size, y0f, y1f, flags, sky, blk){
     for(let k=0;k<4;k++){
       buf.ensure(20);
       const d=buf.data,o=buf.len;
-      const px=Math.round(pts[k][0]*16), py=pts[k][1], pz=Math.round(pts[k][2]*16);
+      const px=Math.max(0, Math.round(pts[k][0]*16)), py=Math.max(0, pts[k][1]), pz=Math.max(0, Math.round(pts[k][2]*16));
       d[o]=px&255; d[o+1]=(px>>8)&255;
       d[o+2]=py&255; d[o+3]=(py>>8)&255;
       d[o+4]=pz&255; d[o+5]=(pz>>8)&255;

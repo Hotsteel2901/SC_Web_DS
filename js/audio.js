@@ -24,7 +24,7 @@ const AU = SC.AU = {
   sfx:null, music:null, amb:null, revIn:null, delayIn:null,
   windGain:null, rainGain:null, waterGain:null,
   mood:'day', musicPlaying:false, musicGain:null, musicStep:0, musicNext:0,
-  musicTimer:null, lastStep:0, lastBird:0, lastOwl:0, lastDrop:0, lastCricket:0, lastDrip:0,
+  musicTimer:null, lastStep:0, lastBird:0, lastOwl:0, lastDrop:0, lastCricket:0, lastDrip:0, lastCrackle:0,
   intensity:0.5
 };
 
@@ -139,6 +139,8 @@ AU.init=function(){
   } else { dOutL.connect(AU.mix); dOutR.connect(AU.mix); }
 
   AU.ready=true;
+  noiseBuffer(1,2.0,'pink');
+  noiseBuffer(1,2.0,'white');
   AU.startAmbient();
   AU.lastBird=ctx.currentTime+rnd(3,8);
   AU.lastOwl=ctx.currentTime+rnd(6,14);
@@ -562,6 +564,31 @@ AU.updateAmbient=function(wind,rain){
     AU.lastDrip=t+rnd(4,11);
     caveDrip(rnd(-0.8,0.8));
   }
+  if(p && G.world && !under && t>AU.lastCrackle){
+    let bestD2=50, firePan=0;
+    const px=Math.floor(p.x), py=Math.floor(p.y), pz=Math.floor(p.z);
+    const cfId=SC.B.byEn.campfire?SC.B.byEn.campfire.id:-1;
+    const fnId=SC.B.byEn.furnace?SC.B.byEn.furnace.id:-1;
+    for(let dy=-2;dy<=2;dy++) for(let dz=-5;dz<=5;dz++) for(let dx=-5;dx<=5;dx++){
+      const id=G.world.getBlock(px+dx,py+dy,pz+dz);
+      if(id===cfId || (id===fnId && (G.world.getMeta(px+dx,py+dy,pz+dz)&4))){
+        const d2=dx*dx+dy*dy+dz*dz;
+        if(d2<bestD2){ bestD2=d2; firePan=clamp(dx*0.18,-0.8,0.8); }
+      }
+    }
+    if(bestD2<49){
+      const atten=clamp(1-Math.sqrt(bestD2)/7.5, 0.15, 1);
+      AU.lastCrackle=t+rnd(0.22,0.72);
+      noiseVoice({t, dur:rnd(0.015,0.038), filter:'highpass', cut:rnd(2600,5400), q:1.4,
+        vol:rnd(0.010,0.026)*atten, pan:firePan+rnd(-0.15,0.15), rev:0.18, bus:AU.amb});
+      if(Math.random()<0.45){
+        noiseVoice({t:t+rnd(0.02,0.12), dur:rnd(0.12,0.28), filter:'lowpass', cut:rnd(320,560), q:0.6,
+          vol:0.014*atten, pan:firePan, rev:0.22, bus:AU.amb});
+      }
+    } else {
+      AU.lastCrackle=t+0.8;
+    }
+  }
 };
 
 /* ---------------- material table --------------------------------------- */
@@ -592,9 +619,10 @@ AU.materialOf=function(def){
   if(en.indexOf('snow')>=0||en==='ice') return 'snow';
   if(en==='glass'||en==='framed_glass') return 'glass';
   if(en.indexOf('iron')>=0||en.indexOf('copper')>=0||en.indexOf('diamond')>=0) return 'ore';
-  if(en.indexOf('leaves')>=0) return 'leaf';
-  if(en==='water') return 'water';
-  if(en.indexOf('log')>=0||en.indexOf('planks')>=0||en==='workbench'||en==='chest'||en==='rye'||en==='soil'||en==='moist_soil') return 'wood';
+  if(en.indexOf('leaves')>=0||en==='cotton_plant') return 'leaf';
+  if(en==='water'||en==='magma') return 'water';
+  if(en.indexOf('log')>=0||en.indexOf('planks')>=0||en==='workbench'||en==='chest'||en==='rye'||en==='soil'||en==='moist_soil'||
+     en==='wood_door'||en==='trapdoor'||en==='wood_fence'||en==='ladder'||en==='keg'||en==='bed') return 'wood';
   if(en==='grass') return 'grass';
   const tool=def.tool;
   if(tool==='shovel') return 'dirt';
@@ -766,6 +794,72 @@ AU.notify=function(kind){
   } else {
     voice({t, freq:780, type:'sine', dur:0.08, atk:0.004, vol:0.024, rev:0.25, bus:AU.sfx});
     voice({t:t+0.08, freq:640, type:'sine', dur:0.12, atk:0.004, vol:0.022, rev:0.25, bus:AU.sfx});
+  }
+};
+AU.bow=function(){
+  if(!AU.ready) return;
+  const t=AU.ctx.currentTime;
+  voice({t, freq:rnd(195,235), type:'triangle', dur:0.18, atk:0.003, vol:0.065, bend:0.62,
+    filter:'bandpass', cut:720, q:2.0, rev:0.22, bus:AU.sfx});
+  voice({t:t+0.008, freq:rnd(480,560), type:'sine', dur:0.14, atk:0.002, vol:0.028, bend:0.78, rev:0.25, bus:AU.sfx});
+  noiseVoice({t:t+0.015, dur:0.12, filter:'bandpass', cut:2100, q:1.2, vol:0.055, sweepTo:720, sweep:0.11, rev:0.18, bus:AU.sfx});
+};
+AU.spearThrow=function(){
+  if(!AU.ready) return;
+  const t=AU.ctx.currentTime;
+  noiseVoice({t, dur:0.18, filter:'bandpass', cut:rnd(820,1080), q:1.0, vol:0.075,
+    sweepTo:240, sweep:0.16, pan:rnd(-0.15,0.15), rev:0.22, bus:AU.sfx});
+  voice({t, freq:rnd(140,170), type:'triangle', dur:0.10, atk:0.004, vol:0.040, bend:0.65, bus:AU.sfx});
+};
+AU.arrowHit=function(){
+  if(!AU.ready) return;
+  const t=AU.ctx.currentTime;
+  voice({t, freq:rnd(155,195), type:'triangle', dur:0.085, atk:0.002, vol:0.065, bend:0.48, bus:AU.sfx});
+  noiseVoice({t, dur:0.055, filter:'bandpass', cut:1850, q:2.2, vol:0.060, sweepTo:680, rev:0.16, bus:AU.sfx});
+};
+AU.door=function(isIron){
+  if(!AU.ready) return;
+  const t=AU.ctx.currentTime;
+  if(isIron){
+    voice({t, freq:rnd(430,490), type:'triangle', dur:0.22, atk:0.002, vol:0.055, bend:0.86, rev:0.35, bus:AU.sfx});
+    voice({t:t+0.015, freq:rnd(710,820), type:'sine', dur:0.16, atk:0.002, vol:0.032, rev:0.35, bus:AU.sfx});
+    noiseVoice({t, dur:0.08, filter:'highpass', cut:2200, q:1.4, vol:0.050, rev:0.25, bus:AU.sfx});
+  } else {
+    noiseVoice({t, dur:0.14, filter:'bandpass', cut:620, q:2.4, vol:0.065, sweepTo:1280, sweep:0.12, rev:0.22, bus:AU.sfx});
+    voice({t:t+0.05, freq:rnd(165,205), type:'triangle', dur:0.11, atk:0.004, vol:0.055, bend:0.70, rev:0.20, bus:AU.sfx});
+  }
+};
+AU.explode=function(){
+  if(!AU.ready) return;
+  const t=AU.ctx.currentTime;
+  duck(0.50, 2.2);
+  voice({t, freq:62, type:'sine', dur:0.75, atk:0.003, vol:0.18, bend:0.32, bus:AU.sfx});
+  noiseVoice({t, dur:0.14, filter:'highpass', cut:1400, q:0.7, vol:0.16, rev:0.65, bus:AU.sfx});
+  noiseVoice({t, dur:1.35, filter:'lowpass', cut:680, q:0.7, vol:0.24, sweepTo:65, sweep:1.25, rev:0.9, bus:AU.sfx});
+  for(let i=0;i<5;i++){
+    noiseVoice({t:t+rnd(0.10,0.65), dur:rnd(0.05,0.14), filter:'bandpass', cut:rnd(420,2100), q:rnd(1.4,3.5),
+      vol:rnd(0.025,0.055), pan:rnd(-0.85,0.85), rev:0.55, bus:AU.sfx});
+  }
+};
+AU.till=function(){
+  if(!AU.ready) return;
+  const t=AU.ctx.currentTime;
+  noiseVoice({t, dur:0.11, filter:'bandpass', cut:920, q:1.1, vol:0.075, sweepTo:380, sweep:0.10, rev:0.14, bus:AU.sfx});
+  voice({t, freq:rnd(110,135), type:'sine', dur:0.07, atk:0.003, vol:0.045, bend:0.75, bus:AU.sfx});
+};
+AU.bucket=function(){
+  if(!AU.ready) return;
+  const t=AU.ctx.currentTime;
+  noiseVoice({t, dur:0.22, filter:'bandpass', cut:520, q:1.8, vol:0.085, sweepTo:1350, sweep:0.18, rev:0.35, bus:AU.sfx});
+  voice({t:t+0.04, freq:rnd(260,330), type:'sine', dur:0.14, atk:0.01, vol:0.042, bend:1.45, rev:0.3, bus:AU.sfx});
+};
+AU.sizzle=function(){
+  if(!AU.ready) return;
+  const t=AU.ctx.currentTime;
+  noiseVoice({t, dur:0.42, kind:'white', filter:'highpass', cut:3100, q:0.9, vol:0.075, sweepTo:1800, sweep:0.38, rev:0.3, bus:AU.sfx});
+  for(let i=0;i<3;i++){
+    noiseVoice({t:t+rnd(0.03,0.32), dur:0.03, kind:'white', filter:'bandpass', cut:rnd(3400,5600), q:3.2,
+      vol:0.025, pan:rnd(-0.4,0.4), rev:0.2, bus:AU.sfx});
   }
 };
 
